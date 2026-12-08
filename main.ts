@@ -14,7 +14,7 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
@@ -65,6 +65,10 @@ function copyFiles(from: string, to: string): string[] {
     const path = join(from, name);
     if (!statSync(path).isFile()) continue;
     copyFileSync(path, join(to, name));
+    // copyFileSync preserves the source mode: in the grader /bot is read-only,
+    // so a copied file arrives 0444 and any later write to it fails EACCES.
+    // Make every copy writable so the output tree is ours to finish.
+    chmodSync(join(to, name), 0o644);
     copied.push(name);
   }
   return copied;
@@ -106,6 +110,10 @@ if (!indexHtml.includes('<!--PEER_ROWS-->') || !indexHtml.includes('<!--PEER_COU
 indexHtml = indexHtml
   .replace('<!--PEER_ROWS-->', peerRows)
   .replace('<!--PEER_COUNT-->128<!--/PEER_COUNT-->', String(radar.global_peer_count));
+// The copy above is made writable by copyFiles, but this is the exact spot
+// the grader failed on (EACCES on a 0444 copy), so make the permission
+// explicit here too rather than trusting the copy step.
+chmodSync(outIndex, 0o644);
 writeFileSync(outIndex, indexHtml);
 
 if (shots.length < 3) {
