@@ -300,7 +300,7 @@
         '<td class="num">' + pct(r.change_7d) + '</td>' +
         '<td class="num">' + ageText(r.age_days) + '</td>' +
         '<td class="num val">' + money(v) + '</td>' +
-        '<td class="num">' + mult(r.peer_multiple) + '</td>' +
+        '<td class="num"><span class="peer">' + mult(r.peer_multiple) + ' <span class="peerbasis">· ' + (r.peer_count ? r.peer_count + ' peers' : 'global') + '</span></span></td>' +
         '</tr>';
     }).join('') || '<tr><td colspan="9">No protocol matches these filters.</td></tr>';
   }

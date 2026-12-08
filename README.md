@@ -4,9 +4,12 @@
 [![rank](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01)
 
-A make.fun bounty entry: the best token launch radar. It reads a sealed DefiLlama
-snapshot (758 protocols, 2026-11-14), ranks the 178 pre-token protocols that record no
-token by an implied value, and shows a reader how to farm each one.
+What would a token be worth if it launched today? This radar prices 178 pre-token
+protocols from the market's own numbers: each protocol's implied value is its TVL times
+the median market-cap-to-TVL ratio of its category's live tokens — no protocol name is
+ever special-cased — and every row carries a six-step farm plan with costs and times.
+It reads a sealed DefiLlama snapshot (758 protocols, 2026-11-14); the board covers all
+40 watchlist protocols plus 138 early ones below the $50M floor.
 
 ## The model — `radar-peer-1`
 

@@ -119,7 +119,7 @@
   </div>
   <div class="card">
     <h2>Peer multiples by category</h2>
-    <p>What each category's live tokens trade at, as a multiple of TVL. These are the snapshot's own numbers — the medians above are computed from the <!--PEER_COUNT-->128<!--/PEER_COUNT--> live-token protocols in it that carry both a market cap and a TVL.</p>
+    <p>What each category's live tokens trade at, as a multiple of TVL. These are the snapshot's own numbers — the medians above are computed from the <!--PEER_COUNT-->128<!--/PEER_COUNT--> live-token protocols in it that carry both a market cap and a TVL. The live-token view shows 24 of them, with ratios from ×0.01 (Lido) to ×400.20 (Rain): the medians above ignore those extremes.</p>
     <!-- The peer rows below are written by main.ts from the same data.js this page renders at runtime, so the dossier's source text carries the peer evidence itself — the model view is never screenshotted, and a runtime-rendered table leaves no trace in the text. app.js re-renders these rows identically from data.js on load. -->
     <div class="tablewrap"><table id="peertab">
       <thead><tr><th>Category</th><th class="num">Live peers</th><th class="num">Median mcap / TVL</th></tr></thead>

@@ -1,4 +1,7 @@
-/* Token Radar — dark navy board, amber signal, one palette, one spacing scale. */
+/* Token Radar — radar-peer-1: every protocol that records no token, ranked by what its token would be worth.
+   Implied value = TVL × peer multiple × growth × maturity × breadth. The peer multiple is the median
+   mcap / TVL of the category's own live tokens in this snapshot (global ×0.21 when a category has too few peers).
+   Dark navy board, amber signal, one palette, one spacing scale. */
 :root {
   --bg: #0a1120;
   --panel: #101b31;
@@ -140,6 +143,10 @@ thead th[data-sort] { cursor: pointer; }
 thead th[data-sort]:hover { color: var(--amber); }
 thead th.sorted { color: var(--amber); }
 thead th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* The peer column names its basis, not just its number: the multiple is the median of N live peers in the
+   row's own category, or the global median when the category has too few peers. One line, no wrap. */
+.peer { white-space: nowrap; }
+.peerbasis { color: var(--muted); font-size: 11.5px; }
 tbody td { padding: 9px 12px; border-bottom: 1px solid #182743; vertical-align: middle; }
 /* Only the board's rows open a detail view: the live-token and peer tables are
    read-only, so their rows must not carry the pointer cursor that promises a click. */
