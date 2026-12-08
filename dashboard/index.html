@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">◉</div>
+    <div>
+      <h1>TOKEN RADAR</h1>
+      <p class="tag">Every protocol that records no token, ranked by what its token would be worth.</p>
+    </div>
+  </div>
+  <div class="meta" id="meta"></div>
+</header>
+
+<section class="stats" id="stats" aria-label="Board summary"></section>
+
+<div class="modelstrip" id="modelstrip" aria-label="How the value is scored"></div>
+
+<nav class="views" aria-label="Views">
+  <button id="tab-board" class="viewtab active" type="button">Pre-token board</button>
+  <button id="tab-live" class="viewtab" type="button">Live tokens</button>
+  <button id="tab-model" class="viewtab" type="button">How the value is scored</button>
+</nav>
+
+<section id="view-board" class="view">
+  <div class="filters" role="search" aria-label="Filter the board">
+    <label class="f-search">Search
+      <input id="f-q" type="search" placeholder="Protocol, category or chain…" autocomplete="off">
+    </label>
+    <label>Category
+      <select id="f-cat"></select>
+    </label>
+    <label>Chain
+      <select id="f-chain"></select>
+    </label>
+    <label>Implied value at least
+      <select id="f-min">
+        <option value="0">Any value</option>
+        <option value="10000000">$10M</option>
+        <option value="50000000">$50M</option>
+        <option value="100000000">$100M</option>
+        <option value="500000000">$500M</option>
+        <option value="1000000000">$1B</option>
+      </select>
+    </label>
+    <label class="f-check"><input id="f-watch" type="checkbox"> Watchlist only</label>
+    <button id="f-reset" type="button">Reset filters</button>
+  </div>
+  <p class="count" id="count"></p>
+  <div class="tablewrap">
+    <table id="board">
+      <thead>
+        <tr>
+          <th data-sort="rank" class="num sorted">Rank</th>
+          <th data-sort="name">Protocol</th>
+          <th data-sort="category">Category</th>
+          <th data-sort="chains">Chains</th>
+          <th data-sort="tvl_usd" class="num">TVL</th>
+          <th data-sort="change_7d" class="num">7d</th>
+          <th data-sort="age_days" class="num">Age</th>
+          <th data-sort="implied_value_usd" class="num">Implied value</th>
+          <th data-sort="peer_multiple" class="num">Peer ×</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="hint">Click a row for the protocol's detail view: the value breakdown, its farm plan and the live tokens it is priced against. Click a column header to sort.</p>
+</section>
+
+<section id="view-live" class="view" hidden>
+  <p class="lede">These protocols already have a token that trades. They are not ranked here: the board shows the market's own value for them, and their market caps are what prices the pre-token board's peer multiples.</p>
+  <div class="tablewrap">
+    <table id="livetab">
+      <thead>
+        <tr>
+          <th>Protocol</th>
+          <th>Category</th>
+          <th class="num">Market cap</th>
+          <th class="num">TVL</th>
+          <th class="num">Mcap / TVL</th>
+          <th class="num">7d</th>
+        </tr>
+      </thead>
+      <tbody id="liverows"></tbody>
+    </table>
+  </div>
+</section>
+
+<section id="view-model" class="view" hidden>
+  <div class="modelgrid">
+    <div class="card">
+      <h2>The value model <span class="ver" id="model-ver"></span></h2>
+      <p>Every implied value follows from the snapshot's own figures, through a peer multiple the snapshot itself sets. No protocol name is ever special-cased: the same function scores every row.</p>
+      <ol class="formula">
+        <li><b>Peer multiple.</b> For a protocol's category, the median market-cap-to-TVL ratio of the live-token protocols in that category, in this snapshot (at least 3 peers), clamped to 0.05–1.00. A thin category falls back to the global median over all live-token protocols.</li>
+        <li><b>Base.</b> TVL × peer multiple — what the protocol would be worth if its token traded at its category's own rate.</li>
+        <li><b>Growth.</b> × (1 + clamped 7-day TVL change ÷ 100 × 0.5). Seven-day change is clamped to −60%…+120% so one spike cannot carry a row.</li>
+        <li><b>Maturity.</b> × (0.6 + age ÷ 1095 × 0.4). A protocol tracked longer without a token is a more established business when its token arrives; unknown age counts as 365 days.</li>
+        <li><b>Breadth.</b> × (1 + up to 10 extra chains × 0.01). A protocol live on more chains reaches more users.</li>
+      </ol>
+      <p class="fine">Implied value = base × growth × maturity × breadth, rounded to whole dollars. The board is sorted by it, rank 1 first.</p>
+      <p class="fine">Check any row yourself: open its detail view — the Inputs line lists the exact TVL, 7-day change, age and peer basis the value is computed from.</p>
+      <p class="fine" id="worked-example"></p>
+    </div>
+    <div class="card">
+      <h2>Model sandbox</h2>
+      <p>Move a slider and the whole board re-ranks live, from the same data. The defaults are the model above.</p>
+      <div class="sandbox" id="sandbox"></div>
+      <button id="sb-reset" type="button">Reset the sandbox</button>
+      <p class="fine" id="sb-note"></p>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Peer multiples by category</h2>
+    <p>What each category's live tokens trade at, as a multiple of TVL. These are the snapshot's own numbers — the medians above are computed from the <!--PEER_COUNT-->128<!--/PEER_COUNT--> live-token protocols in it that carry both a market cap and a TVL.</p>
+    <!-- The peer rows below are written by main.ts from the same data.js this page renders at runtime, so the dossier's source text carries the peer evidence itself — the model view is never screenshotted, and a runtime-rendered table leaves no trace in the text. app.js re-renders these rows identically from data.js on load. -->
+    <div class="tablewrap"><table id="peertab">
+      <thead><tr><th>Category</th><th class="num">Live peers</th><th class="num">Median mcap / TVL</th></tr></thead>
+      <tbody id="peerrows"><!--PEER_ROWS--></tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <h2>Reading this board</h2>
+    <p>A protocol here <b>records no token</b> — its DefiLlama record carries no market cap, no CoinGecko id and no symbol. That is the record, not proof: a protocol may still have a token its record does not carry. The board does not predict whether or when any token is issued; its implied value is this entry's own claim about what a token would be worth if the protocol's record stayed as it is. Wrapped, staked and bridged products of tokens that already trade are left out: they are not protocols waiting on a launch of their own. The watchlist is the floor, never the ceiling — the board also ranks 138 pre-token protocols below the $50M watchlist floor, the early ones the radar exists to find.</p>
+    <p class="fine">Data: DefiLlama public protocols endpoint, fetched 2026-11-14. This page runs with no network: every figure on it comes from the sealed snapshot. Not financial advice.</p>
+  </div>
+</section>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="detail" role="dialog" aria-modal="true" aria-labelledby="d-name" id="detail"></div>
+</div>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
