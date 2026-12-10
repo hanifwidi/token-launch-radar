@@ -1,5 +1,9 @@
 # Token Radar — `radar-ev-4`
 
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+
 An expected-value board for token-launch hunting. The board ranks 198
 protocols that currently have no token (a record, not proof) by launch value
 × token odds, and gives each row a concrete farm plan with costs and time.
@@ -30,5 +34,5 @@ protocols that currently have no token (a record, not proof) by launch value
   writes `board.json`, `data.js`, `dashboard/`, `screenshots/`,
   `dossier.json`.
 - Every board row recomputes in the dashboard to exactly $0, and all 1,188
-  farm steps reconcile dollar-for-dollar. Dossier text: 65,314 / 65,536
+  farm steps reconcile dollar-for-dollar. Dossier text: 65,437 / 65,536
   bytes (uncut), 0 rows truncated.
