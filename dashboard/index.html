@@ -1,208 +1,83 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar — expected-value pre-token protocol board &amp; validation</title>
+<title>Token Radar — radar-ev-3</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="top">
- <div class="brand">
-  <div class="mark" aria-hidden="true">◉</div>
-  <div>
-   <h1>TOKEN RADAR <span class="ver" id="model-ver">radar-ev-3</span></h1>
-   <p class="tag">198 pre-token protocols priced by conformal-calibrated launch value × scale-coupled Weibull survival odds, with net-of-gas farm verdicts.</p>
-  </div>
- </div>
- <div class="meta" id="meta"></div>
+<header class="cover">
+  <h1>Token Radar</h1>
+  <p class="sub">Which pre-token protocol is worth farming — ranked by implied launch value, with the odds it ever launches and the farm plan that pays for itself.</p>
+  <dl class="stats" id="cover-stats"></dl>
+  <p class="meta" id="cover-meta"></p>
 </header>
-<section class="acct" id="acct" aria-label="758-protocol accounting ledger"><!--ACCT_BAR--></section>
-<section class="stats" id="stats" aria-label="Validation and board summary"><!--KPI_STRIP--></section>
-<div class="checkstrip" id="checkstrip" aria-label="Live board and ledger integrity checks"><!--CHECK_STRIP--></div>
-<div class="modelstrip" id="modelstrip" aria-label="Expected value formula and farm hurdle"></div>
-<nav class="views" aria-label="Views">
- <button id="tab-board" class="viewtab active" type="button">Board (198)</button>
- <button id="tab-ledger" class="viewtab" type="button">Ledger (758)</button>
- <button id="tab-live" class="viewtab" type="button">Live tokens (92 comps)</button>
- <button id="tab-model" class="viewtab" type="button">Model &amp; validation</button>
+<nav class="tabs" id="tabs">
+  <button data-view="board" class="active">Board</button>
+  <button data-view="farm">FARM only</button>
+  <button data-view="model">Model &amp; evidence</button>
+  <button data-view="live">Live tokens</button>
 </nav>
-<section id="view-board" class="view">
- <div class="filters" role="search" aria-label="Filter the board">
-  <label class="f-search">Search
-   <input id="f-q" type="search" placeholder="Protocol, category or chain…" autocomplete="off">
-  </label>
-  <label>Coverage tier
-   <select id="f-tier">
-    <option value="">All 198 ranked</option>
-    <option value="watchlist">Watchlist (40)</option>
-    <option value="off-list">Off-list ≥$50M (20)</option>
-    <option value="early">Early &lt;$50M (138)</option>
-   </select>
-  </label>
-  <label>Farm verdict
-   <select id="f-verdict">
-    <option value="">All verdicts</option>
-    <option value="FARM">FARM (≥$25/hr net)</option>
-    <option value="MARGINAL">MARGINAL ($0–$25/hr)</option>
-    <option value="SKIP">SKIP (≤$0 net)</option>
-   </select>
-  </label>
-  <label>Category
-   <select id="f-cat"></select>
-  </label>
-  <label>Chain
-   <select id="f-chain"></select>
-  </label>
-  <label>Min implied EV
-   <select id="f-min">
-    <option value="0">Any EV</option>
-    <option value="5000000">$5M</option>
-    <option value="10000000">$10M</option>
-    <option value="20000000">$20M</option>
-    <option value="30000000">$30M</option>
-   </select>
-  </label>
-  <button id="f-reset" type="button">Reset</button>
- </div>
- <p class="count" id="count"></p>
- <div class="tablewrap">
-  <table id="board">
-   <thead>
-    <tr>
-     <th data-sort="rank" class="num sorted">Rank</th>
-     <th data-sort="name">Protocol</th>
-     <th data-sort="category">Category · Chains</th>
-     <th data-sort="tvl_usd" class="num">TVL</th>
-     <th data-sort="change_7d" class="num">7d</th>
-     <th data-sort="age_days" class="num">Age</th>
-     <th data-sort="token_odds" class="num">Token Odds</th>
-     <th data-sort="launch_value_usd" class="num">If It Launches · P25–P75</th>
-     <th data-sort="implied_value_usd" class="num">Implied EV</th>
-     <th data-sort="net_of_fees_usd" class="num">Verdict · Net</th>
-     <th data-sort="net_per_hour_usd" class="num">Net/Hr</th>
-    </tr>
-   </thead>
-   <tbody id="rows"></tbody>
-  </table>
- </div>
- <p class="hint">Click any row for its expected-value derivation, P25–P75 conformal band, reconciled farm P&amp;L, 6-step farm plan, and live comparables. Click any column header to sort.</p>
-</section>
-<section id="view-ledger" class="view" hidden>
- <div class="filters" aria-label="Filter full 758-protocol ledger">
-  <label class="f-search">Search all 758 snapshot protocols
-   <input id="l-q" type="search" placeholder="Slug, name, category or status…" autocomplete="off">
-  </label>
-  <label>Ledger bucket
-   <select id="l-bucket">
-    <option value="">All 758 protocols</option>
-    <option value="watchlist">Ranked · Watchlist (40)</option>
-    <option value="off-list">Ranked · Off-list ≥$50M (20)</option>
-    <option value="early">Ranked · Early &lt;$50M (138)</option>
-    <option value="live-priced">Live-token · Priced comps (92)</option>
-    <option value="live-unpriced">Live-token · Unpriced / excluded (324)</option>
-    <option value="set-aside">Set aside · Wrappers / CEX / LST / Bridges (144)</option>
-   </select>
-  </label>
- </div>
- <p class="count" id="l-count"></p>
- <div class="tablewrap">
-  <table id="ledgertab">
-   <thead>
-    <tr>
-     <th>Protocol</th>
-     <th>Category</th>
-     <th class="num">TVL</th>
-     <th class="num">Market Cap</th>
-     <th>Accounting Disposition</th>
-    </tr>
-   </thead>
-   <tbody id="ledgerrows"></tbody>
-  </table>
- </div>
-</section>
-<section id="view-live" class="view" hidden>
- <p class="lede">The 92 live-token protocols passing the non-wrapper / non-bridge / non-CEX product rule with positive market cap and TVL. Their plain OLS log-log regression fits the sublinear size curve, conformal P25–P75 nonconformity bands, and conformal-IQR Duan smearing factor.</p>
- <div class="tablewrap">
-  <table id="livetab">
-   <thead>
-    <tr>
-     <th>Protocol</th>
-     <th>Category</th>
-     <th class="num">TVL</th>
-     <th class="num">Realized Mcap</th>
-     <th class="num">Fitted Launch EV</th>
-     <th class="num">Predicted P25–P75</th>
-     <th class="num">Band Check</th>
-     <th class="num">Mcap / TVL</th>
-    </tr>
-   </thead>
-   <tbody id="liverows"></tbody>
-  </table>
- </div>
-</section>
-<section id="view-model" class="view" hidden>
- <div class="modelgrid">
-  <div class="card">
-   <h2>Expected-value methodology — <code>radar-ev-3</code></h2>
-   <p>Every parameter is estimated deterministically from <code>snapshot.json</code> and kept only if it improves held-out Leave-One-Out (LOO) and chronological Walk-Forward (WF) error. No protocol name is ever special-cased.</p>
-   <ol class="formula">
-    <li><b>Conditional launch value &amp; conformal bands.</b> Plain OLS on 92 priced live-token comps: <code>μ = α + β·ln(TVL)</code> (<code>β = 0.394</code>). P25–P75 bands use finite-sample conformal nonconformity quantiles <code>μ ± Q₅₀(|r|)</code> (hitting <code>50.0%</code> LOO / <code>52.4%</code> WF); expected launch value uses Conformal-IQR Winsorized Duan smearing (<code>φ = 1.466</code>) reconciled with the printed band.</li>
-    <li><b>Token launch odds (scale-coupled Day-0 + Weibull k=3 cure).</b> Fitted on 442 eligible peers: structural propensity <code>π(X) = σ(b₀ + b_cat·z_cat + b_TVL·ln(TVL/$50M))</code> times cumulative launch share <code>G(a,TVL) = 1 − (1 − w₀(TVL))·exp(−h₁·min(a,3.5)³)</code> with <code>w₀(TVL) = 0.5·σ(c₀ + b_TVL·ln(TVL/$50M))</code>. Bayes posterior for pre-token peers is <code>[π·(1−G)] / [1−π·G]</code>.</li>
-    <li><b>Implied EV &amp; farm hurdle.</b> <code>Implied EV = round(If It Launches × Token Odds)</code>. Per-row farm economics deduct chain gas over <code>3 + ⌊hold/7⌋</code> txs plus <code>4.5% APR</code> T-bill capital cost against a <code>$25/hr</code> active-time hurdle (<code>FARM</code> ≥ $25/hr, <code>MARGINAL</code> $0–$25/hr, <code>SKIP</code> ≤ $0).</li>
-   </ol>
-   <p class="fine" id="worked-example"></p>
-  </div>
-  <div class="card">
-   <h2>Live sensitivity sandbox</h2>
-   <p>Adjust the economic hurdle or model elasticities to stress-test rankings and farm verdicts live in the browser.</p>
-   <div class="sandbox" id="sandbox"></div>
-   <button id="sb-reset" type="button">Reset to fitted defaults</button>
-   <p class="fine" id="sb-note"></p>
-  </div>
- </div>
- <div class="card">
-  <h2>Fitted coefficients &amp; deterministic bootstrap standard errors (B = 400)</h2>
-  <div class="tablewrap"><table id="coeftab">
-   <thead><tr><th>Sub-model</th><th>Parameter</th><th class="num">Estimate</th><th class="num">Boot SE</th><th class="num">95% Bootstrap CI</th><th>Role</th></tr></thead>
-   <tbody id="coefrows"><!--COEF_ROWS--></tbody>
-  </table></div>
- </div>
- <div class="card">
-  <h2>Evidence Table 1 — Value model held-out selection (LOO n = 92 · Walk-Forward n = 42)</h2>
-  <p class="fine">Rule: a candidate term is <b>kept</b> only if it improves all four out-of-sample error checks (LOO and Walk-Forward median miss and log-RMSE) over the simpler specification.</p>
-  <div class="tablewrap"><table id="valtermtab">
-   <thead><tr><th>Specification / candidate term</th><th>Decision</th><th class="num">LOO Miss</th><th class="num">LOO RMSE</th><th class="num">WF Miss</th><th class="num">WF RMSE</th><th>Out-of-sample finding</th></tr></thead>
-   <tbody id="valtermrows"><!--VAL_TERM_ROWS--></tbody>
-  </table></div>
- </div>
- <div class="card">
-  <h2>Evidence Table 2 — Token odds held-out selection (LOO n = 442 · Walk-Forward n = 230)</h2>
-  <p class="fine">Evaluated against realized token status on 442 eligible peers. Lower Brier and higher ROC AUC win; synthetic slug-hash placebo is rejected.</p>
-  <div class="tablewrap"><table id="oddstermtab">
-   <thead><tr><th>Specification / candidate term</th><th>Decision</th><th class="num">LOO Brier</th><th class="num">LOO AUC</th><th class="num">WF Brier</th><th class="num">WF AUC</th><th>Out-of-sample finding</th></tr></thead>
-   <tbody id="oddstermrows"><!--ODDS_TERM_ROWS--></tbody>
-  </table></div>
- </div>
- <div class="card">
-  <h2>Evidence Table 3 — Range honesty (out-of-sample conformal P25–P75 &amp; tail calibration)</h2>
-  <p class="fine">Share of held-out live-token market caps landing inside their out-of-sample conformal P25–P75 band (target 50.0%) and P10–P90 band (target 80.0%).</p>
-  <div class="tablewrap"><table id="rangetab">
-   <thead><tr><th>Interval / tail check</th><th class="num">Nominal</th><th class="num">Round 4 LOO</th><th class="num">Round 5 LOO</th><th class="num">Round 4 WF</th><th class="num">Round 5 WF</th></tr></thead>
-   <tbody id="rangerows"><!--RANGE_ROWS--></tbody>
-  </table></div>
- </div>
- <div class="card">
-  <h2>Category token incidence &amp; Empirical-Bayes odds priors (κ = 12)</h2>
-  <div class="tablewrap"><table id="peertab">
-   <thead><tr><th>Category (≥3 eligible protocols)</th><th class="num">Live / Eligible</th><th class="num">Priced Comps</th><th class="num">Raw Median Mcap/TVL</th><th class="num">Shrunk Odds Logit z_cat</th></tr></thead>
-   <tbody id="peerrows"><!--CAT_ROWS--></tbody>
-  </table></div>
- </div>
-</section>
-<div class="overlay" id="overlay" hidden>
- <div class="detail" role="dialog" aria-modal="true" aria-labelledby="d-name" id="detail"></div>
-</div>
+<main>
+  <section id="view-board" class="view">
+    <div class="toolbar">
+      <label>Search <input id="q" type="search" placeholder="slug or name"></label>
+      <label>Verdict
+        <select id="verdict">
+          <option value="">All</option>
+          <option value="FARM">FARM</option>
+          <option value="MARGINAL">MARGINAL</option>
+          <option value="SKIP">SKIP</option>
+        </select>
+      </label>
+      <label>Sort
+        <select id="sort">
+          <option value="rank">Rank</option>
+          <option value="ev">Implied value</option>
+          <option value="odds">Token odds</option>
+          <option value="net">Net / hour</option>
+          <option value="tvl">TVL</option>
+        </select>
+      </label>
+    </div>
+    <table id="board">
+      <thead><tr>
+        <th>#</th><th>Protocol</th><th>Category</th><th>Chain</th><th>TVL</th>
+        <th>Launch value</th><th>Token odds</th><th>Implied value</th><th>Net / hr</th><th>Verdict</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="count" id="board-count"></p>
+  </section>
+  <section id="view-detail" class="view" hidden>
+    <p><a href="#board" id="back-link">&larr; Back to the board</a></p>
+    <div id="detail"></div>
+  </section>
+  <section id="view-farm" class="view" hidden>
+    <p class="lede">Eleven rows clear the $25/hour hurdle after gas and the T-bill opportunity cost. These are the farms worth doing first.</p>
+    <table id="farm-table">
+      <thead><tr>
+        <th>#</th><th>Protocol</th><th>Category</th><th>Chain</th><th>TVL</th>
+        <th>Launch value</th><th>Token odds</th><th>Implied value</th><th>Net / hr</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+  <section id="view-model" class="view" hidden>
+    <div id="model"></div>
+  </section>
+  <section id="view-live" class="view" hidden>
+    <p class="lede">Protocols that already trade. Shown at the market's own value — never mixed into the ranked board.</p>
+    <table id="live-table">
+      <thead><tr><th>Protocol</th><th>Category</th><th>Chain</th><th>TVL</th><th>Market cap</th><th>7d</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+<footer>
+  <p id="foot"></p>
+</footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
