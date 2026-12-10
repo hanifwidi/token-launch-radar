@@ -1,51 +1,16 @@
-# Token Radar — pre-token protocols ranked by implied value
+# Token Radar — expected-value pre-token protocol radar & validation
 
 [![bounty](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01)
 
-What would a token be worth if it launched today? This radar prices 178 pre-token
-protocols from the market's own numbers: each protocol's implied value is its TVL times
-the median market-cap-to-TVL ratio of its category's live tokens — no protocol name is
-ever special-cased — and every row carries a six-step farm plan with costs and times.
-It reads a sealed DefiLlama snapshot (758 protocols, 2026-11-14); the board covers all
-40 watchlist protocols plus 138 early ones below the $50M floor.
+What is each pre-token protocol's expected launch value, and which ones actually clear gas and capital costs per hour farmed? `radar-ev-3` scores all **198** rankable pre-token protocols in the sealed DefiLlama snapshot (`2026-11-14`, **758** protocols total: `198` ranked = `40` watchlist + `20` off-list ≥$50M + `138` early <$50M, `416` live-token, `144` set-aside wrappers/bridges/staking/CEX). No protocol name is ever special-cased, and every coefficient, conformal band, probability, and validation table is fitted deterministically from `snapshot.json`.
 
-## The model — `radar-peer-1`
+## Model & validation — `radar-ev-3`
 
-No protocol name is ever special-cased. Every implied value follows from the snapshot's
-own figures:
-
-1. **Peer multiple** — for a protocol's category, the median market-cap-to-TVL ratio of
-   that category's live-token protocols in this snapshot (at least 3 peers), clamped to
-   0.05–1.00. Thin categories fall back to the global median (×0.21).
-2. **Base** — TVL × peer multiple.
-3. **Growth** — × (1 + clamped 7-day TVL change ÷ 100 × 0.5).
-4. **Maturity** — × (0.6 + age ÷ 1095 × 0.4).
-5. **Breadth** — × (1 + up to 10 extra chains × 0.01).
-
-Implied value = base × growth × maturity × breadth. The board covers all 40 watchlist
-protocols plus 138 early ones below the $50M floor.
-
-## The dashboard
-
-A static page (`dashboard/`, no network, no framework) that renders the board from
-`data.js`: sortable columns (rank, protocol, category, chains, TVL, 7-day change, age,
-implied value, peer multiple), filters (search, category, chain, minimum implied value,
-watchlist-only), a detail view for every protocol (value breakdown, six-step farm plan
-with costs and times, same-category live peers), a live-token view, the peer-multiple
-table (written into the page source by main.ts, so the dossier text carries the full
-14-category table with counts and multiples, not only what the runtime renders),
-and a model sandbox that re-ranks the board live. The model view also shows a
-worked example for the #1 protocol, computed from the snapshot: TVL × peer multiple =
-base × growth × maturity × breadth = implied value. The board page itself carries a
-model strip with the same formula and worked example, so the first screen states how
-every value is scored; the count line names any active filter (e.g. "filtered by
-Category: RWA"). The four screenshots are the board, the detail view of #6 Bittensor
-dTAO (Dexs, priced from its own category's 11 live peers), the RWA filter
-(15 rows, $301M), and the model view scrolled to its peer-multiple card (the complete 14-category peer table with the global ×0.21 median
-over 128 live-token protocols). Chain names use their current form in the text a reader sees:
-DefiLlama's snapshot still calls BNB Chain "Binance".
+1. **Conditional launch value & conformal bands (`If It Launches` + `P25–P75`)** — fitted by plain OLS on the **92** priced eligible live-token comparables: sublinear log-log size curve (`slope β = 0.394 ± 0.113`, `B = 400` deterministic bootstrap resamples). Prediction intervals use finite-sample conformal nonconformity quantiles `μ ± Q₅₀(|r|)` and `μ ± Q₈₀(|r|)`, hitting **`50.0%` (`46/92`) LOO / `52.4%` (`22/42`) walk-forward** on `P25–P75` (and **`80.4%` LOO** on `P10–P90`). Expected launch value uses Conformal-IQR Winsorized Duan smearing (`φ = 1.466 ± 0.107`), cutting out-of-sample median miss from `×4.74` (Round 4) to **`×2.08`** on walk-forward (`×3.27` vs `×5.61` on LOO).
+2. **Token launch odds (scale-coupled Day-0 + cubic Weibull `k = 3` cure-survival)** — fitted on all **442** eligible peers (`244` live-token, `198` pre-token): combines structural token propensity `π(X) = σ(b₀ + b_cat·z_cat + b_TVL·ln(TVL/$50M))` with scale-coupled Day-0 TGE readiness `w₀(TVL) = 0.5·σ(c₀ + b_TVL·ln(TVL/$50M))` and cubic Weibull post-listing hazard `G(a,TVL) = 1 − (1 − w₀)·exp(−h₁·min(a,3.5)³)`. Bayes conditioning gives remaining launch odds `[π·(1−G)] / [1−π·G]` (`LOO Brier 0.1892`, `LOO AUC 0.781` vs `0.2484` null; `WF Brier 0.2155`, **`WF AUC 0.648`**).
+3. **Implied EV & farm verdicts** — `Implied EV = round(If It Launches × Token Odds)` (total board EV **`$1.44B`**, bringing Steakhouse Financial from `$511M` to **`$27.58M`**). Every row carries a reconciled farm P&L (`11 FARM` ≥ `$25/hr` net of chain gas and `4.5% APR` T-bill capital cost, `110 MARGINAL` `$0–$25/hr`, `77 SKIP` ≤ `$0`) and a six-step farm plan.
 
 ## Run it
 
@@ -53,14 +18,4 @@ DefiLlama's snapshot still calls BNB Chain "Binance".
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <kit>/input/snapshot.json
 ```
 
-`main.ts` (Node 22, standard library only) writes `out/board.json`, `out/data.js`,
-`out/dashboard/`, `out/screenshots/` and `out/dossier.json`. Running it twice writes
-byte-identical output.
-
-## Files
-
-- `main.ts` — entrypoint: reads the snapshot, writes the board and the dossier.
-- `lib/model.ts` — the peer-multiple model, the farm plans, the gate checks.
-- `vendor/makefun-board.ts` — make.fun's dossier library, copied unchanged from the kit.
-- `dashboard/` — the static page: `index.html`, `app.css`, `app.js`.
-- `screenshots/` — 1-board, 2-detail, 3-filtered, 4-model, real renders of this dashboard.
+`main.ts` (Node 22, standard library only) writes byte-identical `out/board.json`, `out/data.js`, `out/dashboard/`, `out/screenshots/`, and uncut `out/dossier.json`.
