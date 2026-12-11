@@ -1,124 +1,74 @@
-// Build entrypoint: snapshot -> model -> dashboard data + dossier + checks.
-// Usage: node main.ts [snapshot.json]   (default: kit input snapshot)
-//        node main.ts --check [snapshot.json]
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+// Token Radar entrypoint. Default sandbox contract: read /input/snapshot.json,
+// write /output/board.json, copy dashboard/ and screenshots/ to /output, write
+// the packed data beside the page, and write /output/dossier.json with the
+// vendor library. Development overrides: --input <path> and MAKEFUN_OUTPUT_DIR.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildBoard, ASSUMPTIONS, type Snapshot } from './lib/model.ts';
+import { packSnapshot, dataJs } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
+const require = createRequire(import.meta.url);
+const core = require('./dashboard/core.js');
 const root = dirname(fileURLToPath(import.meta.url));
+
 const args = process.argv.slice(2);
-const checkOnly = args.includes('--check');
-const snapPath = args.find((a) => !a.startsWith('--'))
-  ?? join(root, '..', 'makefun-token-radar-kit-new', 'token-radar-01-kit', 'input', 'snapshot.json');
-const snap = JSON.parse(readFileSync(snapPath, 'utf8')) as Snapshot;
-const { rows, ledger, value, odds } = buildBoard(snap);
+const inputArg = args.indexOf('--input');
+const inputPath = inputArg >= 0 ? args[inputArg + 1] : '/input/snapshot.json';
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-const r2 = (x: number) => Math.round(x * 100) / 100;
-const data = {
-  meta: {
-    asOf: snap.as_of, source: snap.source, floor: snap.floor_usd,
-    total: snap.protocols.length, watchlist: snap.watchlist, ledger,
-  },
-  model: {
-    alpha: value.fit.alpha, beta: value.fit.beta, gamma: value.fit.gamma,
-    keepGrowth: value.keepGrowth, peers: value.metrics.n,
-    value: value.metrics, odds: odds.metrics, oddsCoef: odds.fit.coef,
-    assumptions: ASSUMPTIONS,
-  },
-  // Compact rows: step labels and the action binding are regenerated in
-  // app.js from category + chain; costs stay as computed by the model.
-  rows: rows.map((r) => ({
-    slug: r.slug, name: r.name, cat: r.category, tvl: r.tvl,
-    ch7: r.change7d, age: r.ageDays, watch: r.watch,
-    cond: Math.round(r.conditional), prop: Math.round(r.propensity * 1e5) / 1e5,
-    implied: Math.round(r.implied),
-    farm: {
-      chain: r.farm.chain, capital: r.farm.capital, hold: r.farm.holdDays,
-      wallets: r.farm.wallets, gross: r2(r.farm.gross),
-      steps: r.farm.steps.map((s) => [s.txs, r2(s.cost), s.minutes]),
-      cost: r2(r.farm.totalCost), net: r2(r.farm.net),
-      hours: r.farm.activeHours, perHour: r2(r.farm.netPerHour), verdict: r.farm.verdict,
-    },
-  })),
-  totals: {
-    implied: rows.reduce((s, r) => s + Math.round(r.implied), 0),
-    conditional: rows.reduce((s, r) => s + Math.round(r.conditional), 0),
-    farm: rows.filter((r) => r.farm.verdict === 'FARM').length,
-    marginal: rows.filter((r) => r.farm.verdict === 'MARGINAL').length,
-    skip: rows.filter((r) => r.farm.verdict === 'SKIP').length,
-  },
-};
-
-function verify(d: typeof data): string[] {
-  const fails: string[] = [];
-  const slugs = new Set(d.rows.map((r) => r.slug));
-  if (slugs.size !== d.rows.length) fails.push('duplicate slugs');
-  for (const id of d.meta.watchlist) if (!slugs.has(id)) fails.push(`watchlist missing: ${id}`);
-  if (d.meta.ledger.ranked + d.meta.ledger.liveToken + d.meta.ledger.setAside !== d.meta.total)
-    fails.push('ledger does not sum to snapshot total');
-  for (let i = 1; i < d.rows.length; i++)
-    if (d.rows[i]!.implied > d.rows[i - 1]!.implied + 0.01) fails.push(`ranking broken at ${i}`);
-  const sum = d.rows.reduce((s, r) => s + r.implied, 0);
-  if (Math.abs(sum - d.totals.implied) > 1) fails.push('implied total mismatch');
-  for (const r of d.rows) {
-    if (Math.abs(r.cond * r.prop - r.implied) > Math.max(1, r.implied * 0.001))
-      fails.push(`implied != cond x prop: ${r.slug}`);
-    for (const s of r.farm.steps) if ((s[1] as number) < 0) fails.push(`negative step cost: ${r.slug}`);
-    const stepSum = r.farm.steps.reduce((s, x) => s + (x[1] as number), 0);
-    if (Math.abs(stepSum - r.farm.cost) > 0.05) fails.push(`farm cost != step sum: ${r.slug}`);
-    if (Math.abs(r.farm.gross - r.farm.cost - r.farm.net) > 0.05) fails.push(`net mismatch: ${r.slug}`);
+function copyTree(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    const src = join(from, entry.name), dst = join(to, entry.name);
+    if (entry.isDirectory()) copyTree(src, dst);
+    else if (entry.isFile()) copyFileSync(src, dst);
   }
-  return fails;
 }
 
-function gate(): void {
-  const fails = verify(data);
-  // Mutation tests: each corruption must be detected.
-  const mut = structuredClone(data);
-  mut.rows[0]!.implied += 1_000_000;
-  if (verify(mut).length === 0) fails.push('mutation: EV change not detected');
-  const mut2 = structuredClone(data);
-  mut2.rows = mut2.rows.filter((r) => r.slug !== mut2.meta.watchlist[0]);
-  if (verify(mut2).length === 0) fails.push('mutation: watchlist deletion not detected');
-  const mut3 = structuredClone(data);
-  [mut3.rows[0], mut3.rows[5]] = [mut3.rows[5]!, mut3.rows[0]!];
-  if (verify(mut3).length === 0) fails.push('mutation: wrong ranking not detected');
-  // Metrics recompute from per-observation records to display precision.
-  const v = value.records;
-  const rmse = Math.sqrt(v.reduce((s, r) => s + (r.y - r.pred) ** 2, 0) / v.length);
-  if (Math.abs(rmse - value.metrics.looRmse) > 1e-12) fails.push('value LOO RMSE does not recompute');
-  const o = odds.records;
-  const brier = o.reduce((s, r) => s + (r.pred - r.y) ** 2, 0) / o.length;
-  if (Math.abs(brier - odds.metrics.brier) > 1e-12) fails.push('odds Brier does not recompute');
-  // Detail derivation equals evaluator for every row.
-  for (const r of rows)
-    if (Math.abs(Math.exp(r.derivation.logPred) - r.conditional) > 0.01)
-      fails.push(`derivation mismatch: ${r.slug}`);
-  const negSteps = rows.reduce((s, r) => s + r.farm.steps.filter((x) => x.cost < 0).length, 0);
-  console.log(JSON.stringify({
-    rows: rows.length, ledger, totals: data.totals,
-    alpha: value.fit.alpha, beta: value.fit.beta, keepGrowth: value.keepGrowth,
-    valueMetrics: value.metrics, oddsMetrics: odds.metrics, oddsCoef: odds.fit.coef,
-    negativeSteps: negSteps, fails,
-  }, null, 1));
-  if (fails.length) { console.error('GATE FAIL'); process.exit(1); }
-  console.log('GATE PASS');
-}
+const snapshot = JSON.parse(readFileSync(inputPath, 'utf8'));
+const payload = packSnapshot(snapshot);
+const model = core.buildAll(payload);
+const board = model.board;
+const checks = core.verify(model, board);
 
-if (checkOnly) {
-  gate();
-} else {
-  mkdirSync(join(root, 'output'), { recursive: true });
-  // One-line generated data: keeps dossier text budget for authored source.
-  writeFileSync(join(root, 'dashboard', 'data.js'), `window.DATA=${JSON.stringify(data)};\n`);
-  writeFileSync(join(root, 'output', 'board.json'), JSON.stringify({
-    data, valueRecords: value.records, oddsRecords: odds.records,
-  }, null, 1));
-  gate();
-  const dossier = buildDossier(root, { text_max_bytes: 65536 });
-  writeFileSync(join(root, 'output', 'dossier.json'), dossier);
-  const parsed = JSON.parse(Buffer.from(dossier).toString('utf8'));
-  console.log(`dossier bytes=${dossier.length} text bytes=${Buffer.byteLength(parsed.text, 'utf8')} images=${parsed.images.length} cut=${parsed.text.includes('[Cut at')}`);
+mkdirSync(outputDir, { recursive: true });
+const boardJson = {
+  rows: board.rows.map((r: any) => ({
+    slug: r.slug, name: r.name, rank: r.rank, implied_value_usd: r.implied,
+    farm_steps: r.plan.steps.map((s: any) => s.text),
+    verdict: r.verdict, category: r.category, tvl_usd: r.tvl, net_per_hour: r.plan.netHour,
+  })),
+};
+writeFileSync(join(outputDir, 'board.json'), JSON.stringify(boardJson) + '\n');
+copyTree(join(root, 'dashboard'), join(outputDir, 'dashboard'));
+copyTree(join(root, 'screenshots'), join(outputDir, 'screenshots'));
+writeFileSync(join(outputDir, 'dashboard', 'data.js'), dataJs(payload));
+if (process.env.MAKEFUN_OUTPUT_DIR) writeFileSync(join(root, 'dashboard', 'data.js'), dataJs(payload));
+
+const dossier = buildDossier(outputDir, { text_max_bytes: 65536 });
+writeFileSync(join(outputDir, 'dossier.json'), dossier);
+const dossierText = JSON.parse(Buffer.from(dossier).toString('utf8')).text as string;
+
+const summary = {
+  rows: board.rows.length,
+  counts: board.counts,
+  totalImplied: board.totalImplied,
+  valueCand: model.valueCand.id,
+  propCand: model.propCand.id,
+  valueRmse: model.valueEval.rmse,
+  propBrier: model.propEval.brier,
+  dossierBytes: dossier.length,
+  dossierTextBytes: Buffer.byteLength(dossierText, 'utf8'),
+  dossierCut: dossierText.includes('[Cut at'),
+  checks: checks.map((c: any) => ({ label: c.label, ok: c.ok })),
+};
+console.log(JSON.stringify(summary, null, 1));
+const failed = checks.filter((c: any) => !c.ok);
+if (failed.length > 0) {
+  console.error('VERIFY FAILED: ' + failed.map((c: any) => c.label).join('; '));
+  process.exit(1);
 }
+if (!existsSync(join(outputDir, 'board.json')) || statSync(join(outputDir, 'board.json')).size === 0) process.exit(1);

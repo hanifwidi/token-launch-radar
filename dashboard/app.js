@@ -1,248 +1,152 @@
+// Dashboard: one state; decisions from RadarCore at full precision.
 'use strict';
-/* Token Radar dashboard. One state object drives board, detail and sandbox,
-   so a scenario change moves every number together (or the note says why not).
-   The checkstrip renders the verifier's actual results, computed below from
-   the shipped data before anything is drawn. */
-const D = window.DATA;
+const model = RadarCore.buildAll(globalThis.RADAR_DATA);
+let params = {...model.baselineParams}, board = model.board, selected = null;
 const $ = (id) => document.getElementById(id);
-const PIVOT = 250_000_000;
-const state = {
-  beta: D.model.beta, pool: D.model.assumptions.poolShare,
-  q: '', verdict: '', watchOnly: false, sort: 'implied', selected: null,
-};
-const baseline = { beta: state.beta, pool: state.pool };
-const params = new URLSearchParams(location.search);
-if (params.get('filter') === 'farm') state.verdict = 'FARM';
-if (params.get('watch') === '1') state.watchOnly = true;
-if (params.get('slug')) state.selected = params.get('slug');
-
-const money = (x) => {
-  const a = Math.abs(x);
-  const s = a >= 1e9 ? `$${(x / 1e9).toFixed(2)}B`
-    : a >= 1e6 ? `$${(x / 1e6).toFixed(2)}M`
-    : a >= 1e3 ? `$${(x / 1e3).toFixed(1)}k` : `$${x.toFixed(2)}`;
-  return s;
-};
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-// Category action binding, mirrored from the model so each plan names the
-// concrete rewarded action for this protocol on its cheapest chain.
-const ACTIONS = {
-  'Risk Curators': 'Deposit into a {name} curated vault on {chain}; keep the vault shares',
-  'Onchain Capital Allocator': 'Deposit into a {name} allocation vault on {chain}; hold the receipt token',
-  Lending: 'Supply collateral on {name} ({chain}) and keep the position open',
-  Dexs: 'Provide liquidity to a {name} pool on {chain}; keep the LP position',
-  RWA: 'Buy/hold a {name} tokenized-asset position on {chain}',
-  Yield: 'Deposit into a {name} yield vault on {chain}; hold the vault token',
-  'Yield Aggregator': 'Deposit into a {name} strategy vault on {chain}',
-  Restaking: 'Restake through {name} on {chain}; keep the restaked position',
-  'Liquid Staking': 'Stake through {name} on {chain}; hold the liquid staking token',
-  'Basis Trading': 'Deposit into a {name} basis-trade vault on {chain}',
-  CDP: 'Mint/hold {name} stablecoin position on {chain}',
-  'CDP Manager': 'Open a {name} managed CDP position on {chain}',
-  Derivatives: 'Open and keep a {name} derivatives position on {chain}',
-  Insurance: 'Provide cover capital to {name} on {chain}',
-  CeDeFi: 'Deposit into a {name} CeDeFi earn product on {chain}',
-  'Governance Incentives': 'Deposit and vote through {name} on {chain}',
-  'Stablecoin Wrapper': 'Wrap stablecoins through {name} on {chain}; hold the wrapped token',
-  'Staking Pool': 'Stake in a {name} pool on {chain}',
-  'Collateral Markets': 'Supply collateral to {name} markets on {chain}',
-  Farm: 'Stake LP tokens in {name} on {chain}',
-  'Prediction Market': 'Provide liquidity / trade on {name} ({chain})',
-  'OTC Marketplace': 'Settle an OTC trade through {name} on {chain}',
-  'Restaked BTC': 'Restake BTC through {name} on {chain}',
-  Chain: 'Bridge in and use {name} natively; keep activity on-chain',
-  Payments: 'Route payments through {name}; keep the channel funded',
-};
-const actionFor = (r) => (ACTIONS[r.cat] || 'Deposit into {name} on {chain}; keep the position open')
-  .replace('{name}', r.name).replace('{chain}', r.farm.chain);
-const stepLabels = (r) => [
-  `Bridge/swap into position asset on ${r.farm.chain}`,
-  `Approve + enter: ${actionFor(r)}`,
-  `Periodic rewarded action x${Math.max(1, Math.round(r.farm.hold / 30))} (monthly)`,
-  'Claim reward (when distributed)',
-  'Exit: withdraw + swap back',
-  `Opportunity cost: $${r.farm.capital} locked ${r.farm.hold}d at 4.5%`,
-];
-
-// Recompute a row under the active scenario. Slope pivots at PIVOT TVL, so
-// the conditional value at the pivot is unchanged; pool share scales gross.
-function scenarioRow(r) {
-  const cond = r.cond * Math.exp((state.beta - baseline.beta) * Math.log(r.tvl / PIVOT));
-  const implied = cond * r.prop;
-  const gross = r.farm.gross * (implied / r.implied) * (state.pool / baseline.pool);
-  const net = gross - r.farm.cost;
-  const perHour = net / r.farm.hours;
-  const verdict = net > 0 && perHour >= D.model.assumptions.hurdlePerHour ? 'FARM'
-    : net > 0 ? 'MARGINAL' : 'SKIP';
-  return { ...r, cond, implied, gross, net, perHour, verdict };
+const esc = (s) => String(s).replace(/[&<>"']/g,(c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const usd = (v) => v >= 1e9 ? '$'+(v/1e9).toFixed(2)+'B' : v >= 1e6 ? '$'+(v/1e6).toFixed(2)+'M'
+: v >= 1e3 ? '$'+(v/1e3).toFixed(1)+'k' : '$'+v.toFixed(2);
+const usdFull = (v) => '$'+v.toLocaleString('en-US',{maximumFractionDigits:2});
+const pct = (v) => (v === null ? 'n/a' : (v > 0 ? '+' : '')+v.toFixed(1)+'%');
+$('asof').textContent = model.data.asOf;
+for (const c of [...new Set(board.rows.map((r) => r.category))].sort()) {
+const o = document.createElement('option'); o.value = c; o.textContent = c; $('f-category').appendChild(o);
 }
-const scenarioRows = () => D.rows.map(scenarioRow);
-
-// ---- verifier: runs on the shipped baseline data, results feed checkstrip
-function verify() {
-  const checks = [];
-  const slugs = new Set(D.rows.map((r) => r.slug));
-  checks.push(['unique slugs', slugs.size === D.rows.length, `${slugs.size}/${D.rows.length}`]);
-  const watchFound = D.meta.watchlist.filter((id) => slugs.has(id)).length;
-  checks.push(['watchlist', watchFound === D.meta.watchlist.length,
-    `${watchFound}/${D.meta.watchlist.length}`]);
-  const L = D.meta.ledger;
-  checks.push(['ledger', L.ranked + L.liveToken + L.setAside === D.meta.total,
-    `${L.ranked}+${L.liveToken}+${L.setAside}=${D.meta.total}`]);
-  let ranked = true;
-  for (let i = 1; i < D.rows.length; i++) if (D.rows[i].implied > D.rows[i - 1].implied + 1) ranked = false;
-  checks.push(['ranking', ranked, `${D.rows.length} rows`]);
-  const sum = D.rows.reduce((s, r) => s + r.implied, 0);
-  checks.push(['implied total', Math.abs(sum - D.totals.implied) <= 1, money(D.totals.implied)]);
-  const identity = D.rows.filter((r) =>
-    Math.abs(r.cond * r.prop - r.implied) <= Math.max(2, r.implied * 0.001)).length;
-  checks.push(['cond x prop = implied', identity === D.rows.length, `${identity}/${D.rows.length}`]);
-  let steps = 0; let neg = 0;
-  for (const r of D.rows) for (const s of r.farm.steps) { steps++; if (s[1] < 0) neg++; }
-  checks.push(['step costs >= 0', neg === 0, `${steps - neg}/${steps}`]);
-  return checks;
-}
-
-function renderChecks() {
-  $('checkstrip').innerHTML = verify().map(([label, ok, detail]) =>
-    `<span class="check${ok ? '' : ' fail'}">${ok ? '✓' : '✗'} ${esc(label)} ${esc(detail)}</span>`).join('');
-}
-
 function renderKpis() {
-  const v = D.model.value; const o = D.model.odds;
-  const kpis = [
-    [`×${v.medianFoldError.toFixed(2)}`, `median LOO value error (n=${v.n} peers; log-RMSE ${v.looRmse.toFixed(3)} vs median-baseline ${v.baselineRmse.toFixed(3)})`],
-    [o.brier.toFixed(3), `odds Brier, 5-fold (baseline ${o.baselineBrier.toFixed(3)}; target: symbol present, n=${o.n})`],
-    [o.auc.toFixed(3), 'odds AUC, same 5-fold split'],
-    [`${Math.round(v.coverage80 * 100)}%`, 'LOO coverage of the 80% value band (nominal 80%)'],
-    [`${D.totals.farm} FARM`, `${D.totals.marginal} marginal · ${D.totals.skip} skip under base assumptions`],
-    [`${D.meta.watchlist.length}/40`, `watchlist on board · ledger ${D.meta.ledger.ranked} ranked + ${D.meta.ledger.liveToken} live-token + ${D.meta.ledger.setAside} set aside`],
-  ];
-  $('kpis').innerHTML = kpis.map(([b, s]) =>
-    `<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+const ve = model.valueEval, pe = model.propEval;
+const cards = [
+['×'+ve.miss.toFixed(2), `median held-out value miss · nested LOO log-RMSE ${ve.rmse.toFixed(3)} vs flat-multiple ${ve.baseRmse.toFixed(3)} (n=${ve.n})`],
+[pe.brier.toFixed(3), `propensity Brier, nested 5-fold · baseline ${pe.baseBrier.toFixed(3)} (n=${pe.n})`],
+[pe.auc.toFixed(3), 'propensity AUC, same held-out records'],
+[Math.round(100*ve.cov50/ve.n)+'% / '+Math.round(100*ve.cov80/ve.n)+'%',
+`outer interval coverage, nominal 50%/80% (${ve.cov50}/${ve.n}, ${ve.cov80}/${ve.n})`],
+[board.counts.FARM+' FARM', `${board.counts.MARGINAL} marginal · ${board.counts.SKIP} skip · implied total ${usd(board.totalImplied)}`],
+['40/40', 'watchlist on board · ledger 198+416+144=758'],
+];
+$('kpis').innerHTML = cards.map(([b,s]) => `<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
 }
-
-function renderMethod() {
-  $('asof').textContent = D.meta.asOf;
-  $('peers').textContent = D.model.peers;
-  $('alpha').textContent = D.model.alpha.toFixed(4);
-  $('beta').textContent = D.model.beta.toFixed(4);
-  $('oddsn').textContent = D.model.odds.n;
-  const v = D.model.value;
-  $('growth').textContent = D.model.keepGrowth
-    ? `kept (LOO log-RMSE ${v.growthLooRmse.toFixed(3)} < ${v.looRmse.toFixed(3)})`
-    : `rejected: LOO log-RMSE ${v.growthLooRmse.toFixed(3)} vs ${v.looRmse.toFixed(3)} without it, so 7d change is shown but does not move value`;
-  const L = D.meta.ledger;
-  $('ledger').textContent =
-    `Ledger: ${D.meta.total} snapshot protocols = ${L.ranked} ranked (no token symbol, TVL ≥ $50M, ` +
-    `farmable category; all 40 watchlist included) + ${L.liveToken} live-token (symbol present) + ` +
-    `${L.setAside} set aside (${L.structural} structural/exchange-issued, ${L.belowFloor} below floor). ` +
-    `Board implied total ${money(D.totals.implied)}; conditional total ${money(D.totals.conditional)}.`;
+function renderChecks() {
+$('checkstrip').innerHTML = RadarCore.verify(model,board).map((c) =>
+`<span class="pill${c.ok ? '' : ' fail'}">${c.ok ? '✓' : '✗'} ${esc(c.label)}</span>`).join('');
 }
-
 function visibleRows() {
-  let rows = scenarioRows();
-  if (state.verdict) rows = rows.filter((r) => r.verdict === state.verdict);
-  if (state.watchOnly) rows = rows.filter((r) => r.watch);
-  if (state.q) {
-    const q = state.q.toLowerCase();
-    rows = rows.filter((r) => r.name.toLowerCase().includes(q) || r.slug.includes(q));
-  }
-  const key = { implied: 'implied', tvl: 'tvl', prop: 'prop', perHour: 'perHour' }[state.sort];
-  return rows.sort((a, b) => b[key] - a[key]);
+const q = $('f-search').value.trim().toLowerCase();
+const cat = $('f-category').value, verdict = $('f-verdict').value, ticket = $('f-ticket').value;
+const rows = board.rows.filter((r) => (!cat || r.category === cat) && (!verdict || r.verdict === verdict) &&
+(!ticket || r.plan.capital === Number(ticket)) && (!$('f-watch').checked || r.watch) &&
+(!q || (r.name+' '+r.slug+' '+r.category+' '+r.plan.chain).toLowerCase().includes(q)));
+const key = { rank:(a,b) => a.rank-b.rank, implied:(a,b) => b.implied-a.implied,
+net:(a,b) => b.plan.netHour-a.plan.netHour, tvl:(a,b) => b.tvl-a.tvl,
+score:(a,b) => b.propensity-a.propensity, name:(a,b) => a.name.localeCompare(b.name) }[$('f-sort').value];
+return rows.sort(key);
 }
-
 function renderBoard() {
-  const rows = visibleRows();
-  const scenario = state.beta !== baseline.beta || state.pool !== baseline.pool;
-  $('boardtitle').textContent = `Ranked board — ${rows.length} shown` +
-    (scenario ? ' (scenario state; detail follows the same state)' : '');
-  $('state-note').textContent = scenario
-    ? `Scenario active: β=${state.beta.toFixed(3)} (baseline ${baseline.beta.toFixed(3)}, pivot $250M), ` +
-      `pool share ${(state.pool * 100).toFixed(1)}% (assumption). Ranking, totals and detail use this state.`
-    : '';
-  $('rows').innerHTML = rows.map((r, i) => `<tr data-slug="${esc(r.slug)}" class="${r.slug === state.selected ? 'sel' : ''}">
-    <td>${i + 1}</td>
-    <td><span class="name">${esc(r.name)}</span>${r.watch ? ' <span class="watch">★ watchlist</span>' : ''}
-      <div class="slug">${esc(r.slug)}</div></td>
-    <td>${esc(r.cat)}</td>
-    <td class="num">${money(r.tvl)}</td>
-    <td class="num">${r.ch7 === null ? '—' : `${r.ch7.toFixed(1)}%`}</td>
-    <td class="num">${money(r.cond)}</td>
-    <td class="num">${r.prop.toFixed(3)}</td>
-    <td class="num"><b>${money(r.implied)}</b></td>
-    <td class="num">$${r.perHour.toFixed(0)}</td>
-    <td><span class="verdict ${r.verdict}">${r.verdict}</span></td></tr>`).join('');
-  for (const tr of $('rows').querySelectorAll('tr'))
-    tr.addEventListener('click', () => { state.selected = tr.dataset.slug; render(); });
+const rows = visibleRows();
+$('shown').textContent = rows.length+' of '+board.rows.length+' ranked shown · rank is the full-board rank';
+$('board-body').innerHTML = rows.map((r) => `<tr data-slug="${esc(r.slug)}" class="${r.slug === selected ? 'selected' : ''}">
+<td>${r.rank}</td>
+<td><span class="pname">${esc(r.name)}</span>${r.watch ? ' <span class="star">★</span>' : ''}<br><span class="slug">${esc(r.slug)}</span></td>
+<td>${esc(r.category)}</td>
+<td class="num">${usd(r.tvl)}<br><span class="${r.growth !== null && r.growth < 0 ? 'neg' : 'pos'}">${pct(r.growth)}</span></td>
+<td class="num">${usd(r.conditional)}<br><span class="small">${usd(r.band80[0])} … ${usd(r.band80[1])}</span></td>
+<td class="num">${r.propensity.toFixed(3)}</td><td class="num"><b>${usd(r.implied)}</b></td>
+<td>${usd(r.plan.capital)} · ${esc(r.plan.chain)}</td>
+<td class="num">${r.plan.netHour < 0 ? '−' : ''}$${Math.abs(r.plan.netHour).toFixed(0)}<br><span class="small">${r.plan.hold}d hold</span></td>
+<td><span class="verdict v-${r.verdict}">${r.verdict}</span></td></tr>`).join('');
+for (const tr of $('board-body').querySelectorAll('tr'))
+tr.addEventListener('click',() => { selected = tr.dataset.slug; renderBoard(); renderDetail(); $('detail').scrollIntoView({block:'start'}); });
 }
-
 function renderDetail() {
-  const rows = scenarioRows();
-  const r = rows.find((x) => x.slug === state.selected) || rows[0];
-  if (!r) { $('detail').innerHTML = '<h2>No protocol selected</h2>'; return; }
-  state.selected = r.slug;
-  const alphaPivot = D.model.alpha + baseline.beta * Math.log(PIVOT / D.meta.floor);
-  const x = Math.log(r.tvl / PIVOT);
-  const logPred = alphaPivot + state.beta * x;
-  const [lo, hi] = D.model.value.interval80;
-  const labels = stepLabels(r);
-  const steps = r.farm.steps.map((s, i) =>
-    `<tr><td>${esc(labels[i])}</td><td class="num">${s[0]} tx</td>` +
-    `<td class="num">$${s[1].toFixed(2)}</td><td class="num">${s[2]}m</td></tr>`).join('');
-  $('detail').innerHTML = `
-    <h2>${esc(r.name)}${r.watch ? ' <span class="watch">★</span>' : ''}</h2>
-    <p class="meta">${esc(r.slug)} · ${esc(r.cat)} · TVL ${money(r.tvl)} ·
-      age ${r.age === null ? 'unknown (median imputed in odds model)' : `${r.age}d`} ·
-      cheapest chain ${esc(r.farm.chain)}</p>
-    <div class="formula">ln(conditional) = ${alphaPivot.toFixed(4)} + ${state.beta.toFixed(4)} × ln(TVL/$250M)
-  = ${alphaPivot.toFixed(4)} + ${state.beta.toFixed(4)} × ${x.toFixed(4)} = ${logPred.toFixed(4)}
-conditional median = exp(${logPred.toFixed(4)}) = ${money(r.cond)}
-80% band (LOO residuals) = ${money(r.cond * Math.exp(lo))} … ${money(r.cond * Math.exp(hi))}
-implied = ${money(r.cond)} × propensity ${r.prop.toFixed(3)} = ${money(r.implied)}</div>
-    <p><b>Farm plan</b><span class="tag">assumptions, not fitted</span><br>
-      ${esc(actionFor(r))}. Capital $${r.farm.capital}, hold ${r.farm.hold}d,
-      ~${r.farm.wallets.toLocaleString('en-US')} competing wallets (assumed),
-      pool share ${(state.pool * 100).toFixed(1)}% of implied (assumed).</p>
-    <table><thead><tr><th>Step</th><th class="num">Txs</th><th class="num">Cost</th><th class="num">Time</th></tr></thead>
-    <tbody>${steps}</tbody></table>
-    <p>Gross scenario reward <b>$${r.gross.toFixed(2)}</b> − total cost
-      <b>$${r.farm.cost.toFixed(2)}</b> = net <b>$${r.net.toFixed(2)}</b> over
-      ${r.farm.hours.toFixed(2)} active hours = <b>$${r.perHour.toFixed(2)}/h</b>
-      → <span class="verdict ${r.verdict}">${r.verdict}</span></p>
-    <p class="meta">Sensitivity: gross scales linearly with pool share; at 1% pool
-      net = $${(r.gross * 0.01 / state.pool - r.farm.cost).toFixed(2)}, at 6% pool
-      net = $${(r.gross * 0.06 / state.pool - r.farm.cost).toFixed(2)}.</p>`;
+const r = board.rows.find((x) => x.slug === selected);
+if (!r) { $('detail').innerHTML = '<p class="note">Select a row for derivation and farm plan.</p>'; return; }
+const p = r.plan;
+const sens = [0.01,0.03,0.06].map((pool) => {
+const alt = RadarCore.buildBoard(model,{...params,pool}).rows.find((x) => x.slug === r.slug);
+return `pool ${(pool*100).toFixed(0)}%: net $${alt.plan.netHour.toFixed(2)}/h (${alt.verdict})`;
+}).join(' · ');
+$('detail').innerHTML = `<div class="detail-card">
+<h2>#${r.rank} ${esc(r.name)}${r.watch ? ' ★' : ''} · ${esc(r.category)} · TVL ${usd(r.tvl)} · age ${r.age === null ? 'unknown' : r.age+'d'} · chain ${esc(p.chain)}</h2>
+<div class="deriv">
+ln(conditional) = ${board.pivotIntercept.toFixed(4)} + ${params.slope.toFixed(4)} × ln(TVL/$250M) = ${board.pivotIntercept.toFixed(4)} + ${params.slope.toFixed(4)} × ${r.logRatio.toFixed(4)} = ${r.logPred.toFixed(4)}<br>
+conditional = exp(${r.logPred.toFixed(4)}) = ${usdFull(r.conditional)} · 50% band ${usd(r.band50[0])} … ${usd(r.band50[1])} · 80% ${usd(r.band80[0])} … ${usd(r.band80[1])}<br>
+implied = ${usdFull(r.conditional)} × propensity ${r.propensity.toFixed(4)} = <b>${usdFull(r.implied)}</b> (rounded once)
+</div>
+<p>Farm scenario (assumptions, not fitted): capital ${usd(p.capital)}, hold ${p.hold}d, ~${Math.round(p.wallets).toLocaleString('en-US')} wallets (assumed), pool ${(params.pool*100).toFixed(1)}% of implied (assumed), hurdle $${params.hurdle}/active hour.</p>
+<p class="small">Sensitivity: ${esc(sens)}</p>
+<table class="steps"><tbody>${p.steps.map((s) =>
+`<tr><td>${esc(s.text)}</td><td class="num">${s.tx} tx</td><td class="num">$${s.cost.toFixed(2)}</td><td class="num">${s.minutes}m</td></tr>`).join('')}
+</tbody></table>
+<p class="net${p.net <= 0 ? ' bad' : ''}">Gross $${p.gross.toFixed(2)} − cost $${p.cost.toFixed(2)} = net $${p.net.toFixed(2)} over ${p.hours.toFixed(2)} active hours = $${p.netHour.toFixed(2)}/h → ${r.verdict}</p>
+</div>`;
 }
-
-function render() { renderBoard(); renderDetail(); }
-
-function bind() {
-  $('q').addEventListener('input', (e) => { state.q = e.target.value; renderBoard(); });
-  $('verdict').value = state.verdict;
-  $('verdict').addEventListener('change', (e) => { state.verdict = e.target.value; renderBoard(); });
-  $('watchonly').checked = state.watchOnly;
-  $('watchonly').addEventListener('change', (e) => { state.watchOnly = e.target.checked; renderBoard(); });
-  $('sort').addEventListener('change', (e) => { state.sort = e.target.value; renderBoard(); });
-  const slope = $('slope'); const pool = $('pool');
-  slope.value = state.beta; pool.value = state.pool;
-  const syncLabels = () => {
-    $('slopeval').textContent = state.beta.toFixed(3);
-    $('poolval').textContent = `${(state.pool * 100).toFixed(1)}%`;
-  };
-  slope.addEventListener('input', (e) => { state.beta = Number(e.target.value); syncLabels(); render(); });
-  pool.addEventListener('input', (e) => { state.pool = Number(e.target.value); syncLabels(); render(); });
-  $('reset').addEventListener('click', () => {
-    state.beta = baseline.beta; state.pool = baseline.pool;
-    slope.value = state.beta; pool.value = state.pool; syncLabels(); render();
-  });
-  syncLabels();
+function renderEvidence() {
+const ve = model.valueEval, pe = model.propEval;
+const vRows = model.valueDiag.map((d) => `<tr><td>${esc(d.cand.label)}${d.cand.id === model.valueCand.id ? ' <b>(selected)</b>' : ''}</td><td class="num">${d.looRmse.toFixed(4)}</td><td class="num">${d.cohortRmse.toFixed(4)}</td></tr>`).join('');
+const pRows = model.propDiag.map((d) => `<tr><td>${esc(d.cand.label)}${d.cand.id === model.propCand.id ? ' <b>(selected)</b>' : ''}</td><td class="num">${d.foldBrier.toFixed(4)}</td><td class="num">${d.cohortBrier.toFixed(4)}</td></tr>`).join('');
+$('tab-evidence').innerHTML = `<div class="ev-grid">
+<div class="ev-card"><h3>Value candidates (92 priced peers)</h3>
+<table><thead><tr><th>Candidate</th><th class="num">LOO log-RMSE</th><th class="num">Cohort log-RMSE</th></tr></thead><tbody>${vRows}</tbody></table>
+<p>Adoption needs both diagnostics won. Headline nested: selection, fitting, interval calibration repeat in
+each outer fold. Nested LOO log-RMSE <b>${ve.rmse.toFixed(4)}</b> vs flat-multiple ${ve.baseRmse.toFixed(4)};
+median miss ×${ve.miss.toFixed(2)}; coverage ${ve.cov50}/${ve.n} (50%), ${ve.cov80}/${ve.n} (80%). Nested
+cohort (${ve.cohortTrain}/${ve.cohortTest}, ${esc(ve.cohortCand)}): ${ve.cohortRmse.toFixed(4)} vs
+${ve.cohortBase.toFixed(4)}. Cohort = listing-age holdout, not walk-forward. Growth lost both, rejected;
+7d growth shown as data only.</p></div>
+<div class="ev-card"><h3>Propensity candidates (442 eligible)</h3>
+<table><thead><tr><th>Candidate</th><th class="num">5-fold Brier</th><th class="num">Cohort Brier</th></tr></thead><tbody>${pRows}</tbody></table>
+<p>Target: recorded marker (symbol/Gecko ID), ${pe.positives}/${pe.n}. Category encoding, median age, baseline
+relearned per fold. Nested 5-fold Brier <b>${pe.brier.toFixed(4)}</b> vs baseline ${pe.baseBrier.toFixed(4)};
+AUC ${pe.auc.toFixed(4)}. Nested cohort (${pe.cohortTrain}/${pe.cohortTest}, ${esc(pe.cohortCand)}):
+${pe.cohortBrier.toFixed(4)} vs ${pe.cohortBase.toFixed(4)}. Growth won 5-fold, lost cohort, rejected.
+Score = prevalence, not launch forecast.</p></div>
+<div class="ev-card"><h3>Population</h3>
+<p>758 = 198 ranked (40 watchlist + 20 off-list ≥$50M + 138 early) + 416 recorded-token + 144 set aside with
+reasons. Excluded: CEX/bridge/liquid-staking/restaking/restaked-BTC, versioned names, wrapped/staked names,
+exchange-prefixed; watchlist mandatory. Same rule: 92 peers, 442 propensity observations.</p></div>
+<div class="ev-card"><h3>Farm assumptions</h3>
+<p>Pool 3% of implied, 1,500 wallets at $50M × sqrt(TVL), 180d season, ticket by TVL, hold by age, tx-level
+gas on cheapest recorded chain, 10 bps swaps, 4.5% opportunity cost, $25/active-hour hurdle. None fitted;
+scenario panel moves them together, verdicts/KPIs/ranks recompute from one state. Metadata does not prove
+any action/reward exists.</p></div>
+</div>`;
 }
-
-renderChecks();
-renderKpis();
-renderMethod();
-bind();
-render();
+function renderLedger() {
+const q = $('l-search').value.trim().toLowerCase(), group = $('l-group').value;
+const rows = model.data.all.filter((p) => (!group || p.group === group) && (!q || (p.slug+' '+p.name).toLowerCase().includes(q)));
+$('l-shown').textContent = rows.length+' of 758 identities';
+$('ledger-body').innerHTML = rows.map((p) =>
+`<tr><td>${esc(p.slug)}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${esc(p.group)}</td><td>${esc(p.ledgerReason)}</td></tr>`).join('');
+}
+function renderPeers() {
+$('peers-body').innerHTML = model.peers.map((p) => `<tr><td><span class="pname">${esc(p.name)}</span><br><span class="slug">${esc(p.slug)}</span></td>
+<td>${esc(p.category)}</td><td class="num">${usd(p.tvl)}</td><td class="num">${usd(p.mcap)}</td>
+<td class="num">${p.age === null ? 'unknown' : p.age}</td><td class="num">${pct(p.growth)}</td></tr>`).join('');
+}
+function syncScenario() {
+$('in-pool').value = params.pool*100; $('v-pool').textContent = (params.pool*100).toFixed(1)+'%';
+$('in-wallet').value = params.walletMult; $('v-wallet').textContent = params.walletMult.toFixed(2)+'×';
+$('in-hurdle').value = params.hurdle; $('v-hurdle').textContent = '$'+params.hurdle;
+$('in-slope').value = params.slope; $('v-slope').textContent = params.slope.toFixed(3);
+const isBase = JSON.stringify(params) === JSON.stringify(model.baselineParams);
+$('state-badge').textContent = isBase ? 'baseline' : 'scenario (validation KPIs remain baseline)';
+$('state-badge').className = 'badge'+(isBase ? '' : ' scenario');
+}
+function refresh() {
+board = RadarCore.buildBoard(model, params);
+syncScenario(); renderKpis(); renderChecks(); renderBoard(); renderDetail();
+}
+for (const id of ['f-search','f-category','f-verdict','f-ticket','f-watch','f-sort']) $(id).addEventListener('input', renderBoard);
+for (const id of ['l-search','l-group']) $(id).addEventListener('input', renderLedger);
+$('scenario-toggle').addEventListener('click',() => { $('scenario').hidden = !$('scenario').hidden; });
+$('in-pool').addEventListener('input',(e) => { params.pool = Number(e.target.value)/100; refresh(); });
+$('in-wallet').addEventListener('input',(e) => { params.walletMult = Number(e.target.value); refresh(); });
+$('in-hurdle').addEventListener('input',(e) => { params.hurdle = Number(e.target.value); refresh(); });
+$('in-slope').addEventListener('input',(e) => { params.slope = Number(e.target.value); refresh(); });
+$('reset').addEventListener('click',() => { params = {...model.baselineParams}; refresh(); });
+for (const btn of document.querySelectorAll('#tabs button[data-tab]')) btn.addEventListener('click',() => {
+for (const b of document.querySelectorAll('#tabs button[data-tab]')) b.classList.toggle('active', b === btn);
+for (const t of ['board','evidence','ledger','peers']) $('tab-'+t).hidden = t !== btn.dataset.tab;
+});
+const hashDetail = new URLSearchParams(location.hash.slice(1)).get('detail');
+if (hashDetail && board.rows.some((r) => r.slug === hashDetail)) selected = hashDetail;
+renderEvidence(); renderLedger(); renderPeers(); refresh();

@@ -3,85 +3,80 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar — pre-token value &amp; farm board</title>
+<title>Token Radar</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header>
   <div>
     <h1>Token Radar</h1>
-    <p class="sub">Pre-token protocols ranked by implied value = conditional median launch value
-    &times; tokenization propensity. Snapshot <span id="asof"></span> &middot; floor $50M TVL.</p>
+    <p class="sub">Implied value = conditional valuation proxy × recorded-token propensity · snapshot <span id="asof"></span> · <span id="state-badge" class="badge">baseline</span></p>
   </div>
-  <div id="checkstrip" aria-label="verification results"></div>
+  <div id="checkstrip"></div>
 </header>
-
-<section id="kpis" aria-label="validation summary"></section>
-
-<section class="panel" id="method">
-  <h2>How to read this board</h2>
-  <div class="cols">
-    <p><b>Value (fitted).</b> Plain OLS of ln(market cap) on ln(TVL/$50M) over
-    <span id="peers"></span> traded peers with positive market cap:
-    ln(value) = <span id="alpha"></span> + <span id="beta"></span>&middot;ln(TVL/$50M).
-    The prediction is a conditional <i>median</i>; the 80% band comes from leave-one-out
-    residuals. A pre-specified 7-day growth term was tested and <span id="growth"></span>.</p>
-    <p><b>Propensity (fitted, cross-sectional).</b> Logistic model for “token symbol present
-    in snapshot” on <span id="oddsn"></span> protocols with known listing dates
-    (features: ln TVL ratio, ln age, shrunk category rate; ridge 1.0).
-    It is a tokenization-propensity score evaluated out-of-fold on that exact target —
-    <b>not</b> a forecast that a protocol launches by any date.</p>
-    <p><b>Farm economics (assumptions, labelled).</b> Pool share, competing wallets, gas,
-    swap fee and capital opportunity cost are assumptions shown in each plan, never fitted.
-    Costs are built transaction by transaction (entry, periodic action, claim, exit);
-    no step cost is negative and none is a split of a total.</p>
-  </div>
-  <p id="ledger" class="ledger"></p>
+<section id="kpis"></section>
+<nav id="tabs">
+  <button data-tab="board" class="active">Board</button>
+  <button data-tab="evidence">Evidence</button>
+  <button data-tab="ledger">Ledger 758</button>
+  <button data-tab="peers">Priced peers 92</button>
+  <span class="spacer"></span>
+  <button id="scenario-toggle">Scenario assumptions</button>
+</nav>
+<section id="scenario" hidden>
+  <label>Pool share <input id="in-pool" type="range" min="0.5" max="10" step="0.1"> <span id="v-pool"></span></label>
+  <label>Wallet competition <input id="in-wallet" type="range" min="0.25" max="4" step="0.05"> <span id="v-wallet"></span></label>
+  <label>Hurdle <input id="in-hurdle" type="range" min="0" max="100" step="1"> <span id="v-hurdle"></span></label>
+  <label>Value slope <input id="in-slope" type="range" min="0.1" max="0.8" step="0.005"> <span id="v-slope"></span></label>
+  <button id="reset">Reset baseline</button>
+  <p class="note">Board, detail, KPIs and ranks recompute from one state; validation KPIs stay baseline.</p>
 </section>
-
-<section class="panel controls">
-  <label>Search <input id="q" type="search" placeholder="name or slug"></label>
-  <label>Verdict
-    <select id="verdict"><option value="">All</option><option>FARM</option>
-    <option>MARGINAL</option><option>SKIP</option></select></label>
-  <label><input id="watchonly" type="checkbox"> Watchlist only (40)</label>
-  <label>Sort
-    <select id="sort"><option value="implied">Implied value</option>
-    <option value="tvl">TVL</option><option value="prop">Propensity</option>
-    <option value="perHour">Net $/hour</option></select></label>
-  <span class="sandbox">
-    <label>Slope &beta; <input id="slope" type="range" min="0.2" max="0.9" step="0.001">
-    <b id="slopeval"></b> (pivot TVL $250M)</label>
-    <label>Pool share <input id="pool" type="range" min="0.005" max="0.08" step="0.001">
-    <b id="poolval"></b></label>
-    <button id="reset" type="button">Reset to baseline</button>
-  </span>
-  <p id="state-note" class="note"></p>
-</section>
-
 <main>
-  <section class="panel board">
-    <h2 id="boardtitle">Ranked board</h2>
+  <section id="tab-board">
+    <div id="filters">
+      <input id="f-search" type="search" placeholder="Search name, slug, category, chain">
+      <select id="f-category"><option value="">All categories</option></select>
+      <select id="f-verdict"><option value="">All verdicts</option><option>FARM</option><option>MARGINAL</option><option>SKIP</option></select>
+      <select id="f-ticket"><option value="">All tickets</option><option value="50">$50</option><option value="100">$100</option><option value="150">$150</option><option value="250">$250</option></select>
+      <label class="check"><input id="f-watch" type="checkbox"> Watchlist only</label>
+      <select id="f-sort">
+        <option value="rank">Sort: rank</option><option value="implied">implied</option><option value="net">net/hour</option>
+        <option value="tvl">TVL</option><option value="score">propensity</option><option value="name">name</option>
+      </select>
+      <span id="shown"></span>
+    </div>
     <table>
-      <thead><tr>
-        <th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th>
-        <th class="num">7d</th><th class="num">Conditional median</th>
-        <th class="num">Propensity</th><th class="num">Implied value</th>
-        <th class="num">Net $/h</th><th>Verdict</th>
-      </tr></thead>
-      <tbody id="rows"></tbody>
+      <thead><tr><th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL / 7d</th><th class="num">Conditional proxy (80% band)</th><th class="num">Score</th><th class="num">Implied</th><th>Ticket / chain</th><th class="num">Net $/h · hold</th><th>Verdict</th></tr></thead>
+      <tbody id="board-body"></tbody>
+    </table>
+    <div id="detail"></div>
+  </section>
+  <section id="tab-evidence" hidden></section>
+  <section id="tab-ledger" hidden>
+    <div id="filters-ledger">
+      <input id="l-search" type="search" placeholder="Search slug or name">
+      <select id="l-group"><option value="">All groups</option><option value="ranked">ranked</option><option value="recorded">recorded</option><option value="aside">set aside</option></select>
+      <span id="l-shown"></span>
+    </div>
+    <table>
+      <thead><tr><th>Slug</th><th>Name</th><th>Category</th><th>Group</th><th>Reason</th></tr></thead>
+      <tbody id="ledger-body"></tbody>
     </table>
   </section>
-  <aside class="panel" id="detail" aria-label="protocol detail"></aside>
+  <section id="tab-peers" hidden>
+    <table>
+      <thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Age (days)</th><th class="num">7d growth</th></tr></thead>
+      <tbody id="peers-body"></tbody>
+    </table>
+  </section>
 </main>
-
 <footer>
-  <p>Implied value is a ranking index in dollars (conditional median &times; propensity),
-  not a promised airdrop. Farm verdicts use the labelled assumptions in each plan;
-  FARM requires net &gt; 0 and net/active-hour &ge; $25 under the base scenario.
-  Full per-observation validation records ship in output/board.json.</p>
+  <p>Conditional value is a peer-based proxy, not an observed launch price; propensity is recorded-marker
+  prevalence, not a launch forecast. Farm figures are a scenario under stated assumptions; verify access,
+  eligibility and withdrawal before acting. Full method, assumptions and reproduction steps are in README.md.</p>
 </footer>
 <script src="data.js"></script>
+<script src="core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
