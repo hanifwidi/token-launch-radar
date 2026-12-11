@@ -4,7 +4,7 @@
 ![rank](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/rank.svg)
 ![reward](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/reward.svg)
 
-Competition: https://make.fun/bounty/token-radar-01
+Competition: [Token Radar on make.fun](https://make.fun/bounty/token-radar-01)
 
 A radar for pre-token DeFi protocols: every ranked protocol gets a conditional
 median launch value, a tokenization-propensity score, an implied value
