@@ -1,67 +1,86 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Launch Radar — radar-ev-4</title>
+<title>Token Radar — pre-token value &amp; farm board</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header>
-<h1>Token Launch Radar <span class="tag">radar-ev-4 · Option B</span></h1>
-<p class="sub">Pre-token protocols ranked by implied value (launch × odds), with a six-step farm plan each. Snapshot 2026-11-14 · 758 protocols · $50M floor.</p>
-<div id="frag-accounting"><!--FRAG:ACCOUNTING--></div>
-<div id="frag-kpis"><!--FRAG:KPIS--></div>
-<div id="frag-checkstrip"><!--FRAG:CHECKSTRIP--></div>
+  <div>
+    <h1>Token Radar</h1>
+    <p class="sub">Pre-token protocols ranked by implied value = conditional median launch value
+    &times; tokenization propensity. Snapshot <span id="asof"></span> &middot; floor $50M TVL.</p>
+  </div>
+  <div id="checkstrip" aria-label="verification results"></div>
 </header>
-<nav class="tabs" id="tabs">
-<button data-view="board" class="on">Board · 198</button>
-<button data-view="ledger">Ledger · 758</button>
-<button data-view="live">Live comps · 92</button>
-<button data-view="model">Model &amp; validation</button>
-</nav>
-<div class="pills" id="pills">
-<button data-f="all" class="on">All</button>
-<button data-f="FARM">FARM</button>
-<button data-f="MARGINAL">Marginal</button>
-<button data-f="SKIP">Skip</button>
-<button data-f="watch">Watchlist</button>
-</div>
+
+<section id="kpis" aria-label="validation summary"></section>
+
+<section class="panel" id="method">
+  <h2>How to read this board</h2>
+  <div class="cols">
+    <p><b>Value (fitted).</b> Plain OLS of ln(market cap) on ln(TVL/$50M) over
+    <span id="peers"></span> traded peers with positive market cap:
+    ln(value) = <span id="alpha"></span> + <span id="beta"></span>&middot;ln(TVL/$50M).
+    The prediction is a conditional <i>median</i>; the 80% band comes from leave-one-out
+    residuals. A pre-specified 7-day growth term was tested and <span id="growth"></span>.</p>
+    <p><b>Propensity (fitted, cross-sectional).</b> Logistic model for “token symbol present
+    in snapshot” on <span id="oddsn"></span> protocols with known listing dates
+    (features: ln TVL ratio, ln age, shrunk category rate; ridge 1.0).
+    It is a tokenization-propensity score evaluated out-of-fold on that exact target —
+    <b>not</b> a forecast that a protocol launches by any date.</p>
+    <p><b>Farm economics (assumptions, labelled).</b> Pool share, competing wallets, gas,
+    swap fee and capital opportunity cost are assumptions shown in each plan, never fitted.
+    Costs are built transaction by transaction (entry, periodic action, claim, exit);
+    no step cost is negative and none is a split of a total.</p>
+  </div>
+  <p id="ledger" class="ledger"></p>
+</section>
+
+<section class="panel controls">
+  <label>Search <input id="q" type="search" placeholder="name or slug"></label>
+  <label>Verdict
+    <select id="verdict"><option value="">All</option><option>FARM</option>
+    <option>MARGINAL</option><option>SKIP</option></select></label>
+  <label><input id="watchonly" type="checkbox"> Watchlist only (40)</label>
+  <label>Sort
+    <select id="sort"><option value="implied">Implied value</option>
+    <option value="tvl">TVL</option><option value="prop">Propensity</option>
+    <option value="perHour">Net $/hour</option></select></label>
+  <span class="sandbox">
+    <label>Slope &beta; <input id="slope" type="range" min="0.2" max="0.9" step="0.001">
+    <b id="slopeval"></b> (pivot TVL $250M)</label>
+    <label>Pool share <input id="pool" type="range" min="0.005" max="0.08" step="0.001">
+    <b id="poolval"></b></label>
+    <button id="reset" type="button">Reset to baseline</button>
+  </span>
+  <p id="state-note" class="note"></p>
+</section>
+
 <main>
-<section id="view-board" class="view on">
-<table id="board"><thead><tr>
-<th data-k="rank">Rank</th><th data-k="name">Protocol</th><th data-k="cat">Category</th><th data-k="tvl">TVL</th><th data-k="ch7d">7d</th><th data-k="chain">Chain</th><th data-k="implied">Implied</th><th data-k="launch">Launch</th><th data-k="odds">Odds</th><th data-k="verdict">Verdict</th><th data-k="nethr">Net/hr</th>
-</tr></thead><tbody></tbody></table>
-<p class="note">Click a row for EV derivation, P&amp;L, farm steps and comparables. Sort by clicking a header.</p>
-</section>
-<section id="view-ledger" class="view">
-<table id="ledger"><thead><tr><th>#</th><th>Protocol</th><th>Status</th></tr></thead><tbody></tbody></table>
-<p class="note">All 758 protocols: 198 ranked, 416 live-token, 144 set aside.</p>
-</section>
-<section id="view-live" class="view">
-<table id="live"><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Age</th></tr></thead><tbody></tbody></table>
-<p class="note">The 92 priced comps behind value-model validation; plotted in the Model tab.</p>
-</section>
-<section id="view-model" class="view">
-<h2>Model</h2>
-<p class="sub">OLS log-log size curve, Day-0 + Weibull cure odds, lowest-cost routing, fitted dilution. No category offset; no hardcoded names.</p>
-<div id="frag-coefficients"><!--FRAG:COEFFICIENTS--></div>
-<h2>Evidence</h2>
-<div id="frag-table1"><!--FRAG:TABLE1--></div>
-<div id="frag-table2"><!--FRAG:TABLE2--></div>
-<div id="frag-table3"><!--FRAG:TABLE3--></div>
-<div id="frag-categories"><!--FRAG:CATEGORIES--></div>
-<h2>Diagnostics</h2>
-<div id="chart-scatter" class="chart"></div>
-<div id="chart-age" class="chart"></div>
-<h2>Sensitivity sandbox</h2>
-<p class="sub">Move a slider to re-price the board live. Fitted values marked; conservative dilution 0.550 shown.</p>
-<div id="sandbox"></div>
-<p id="sandbox-out" class="note"></p>
-</section>
+  <section class="panel board">
+    <h2 id="boardtitle">Ranked board</h2>
+    <table>
+      <thead><tr>
+        <th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th>
+        <th class="num">7d</th><th class="num">Conditional median</th>
+        <th class="num">Propensity</th><th class="num">Implied value</th>
+        <th class="num">Net $/h</th><th>Verdict</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <aside class="panel" id="detail" aria-label="protocol detail"></aside>
 </main>
-<div id="modal" class="modal" hidden><div class="sheet" id="sheet"></div></div>
-<footer><p>Token Launch Radar · radar-ev-4 Option B · from the 2026-11-14 snapshot only.</p></footer>
+
+<footer>
+  <p>Implied value is a ranking index in dollars (conditional median &times; propensity),
+  not a promised airdrop. Farm verdicts use the labelled assumptions in each plan;
+  FARM requires net &gt; 0 and net/active-hour &ge; $25 under the base scenario.
+  Full per-observation validation records ship in output/board.json.</p>
+</footer>
 <script src="data.js"></script>
 <script src="app.js"></script>
 </body>

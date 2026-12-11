@@ -1,68 +1,96 @@
-# Token Launch Radar — radar-ev-4, Option B
+# Token Radar — Round 7
 
-[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![rank](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+![make.fun](https://make.fun/badge/token-radar-01.svg)
+![rank](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/rank.svg)
+![reward](https://make.fun/badge/token-radar-01/hanifwidi/token-launch-radar/reward.svg)
 
-A pre-token protocol radar. It ranks the 198 pre-token protocols in the
-2026-11-14 snapshot by implied value — launch value × token odds — and gives
-each one a concrete six-step farm plan with costs and minutes that reconcile
-to the cent and the minute with its P&L card.
+Competition: https://make.fun/bounty/token-radar-01
 
-## What it does
+A radar for pre-token DeFi protocols: every ranked protocol gets a conditional
+median launch value, a tokenization-propensity score, an implied value
+(conditional × propensity), and a concrete farm plan with transaction-level
+costs and time. Built from the frozen kit snapshot only; no live data.
 
-- **Board (198 rows).** Every ranked protocol, sortable and filterable, with
-  TVL, 7-day change, cheapest chain, implied value, launch value, odds,
-  verdict and net/hour. Click a row for the EV derivation, the reconciled
-  farm P&L, the six farm steps and sector comparables.
-- **Ledger (758 rows).** The whole snapshot: 198 ranked + 416 live-token
-  (a token already trades) + 144 set aside by the house rule.
-- **Live comps (92 rows).** The priced comps behind the value-model
-  validation, plotted on a log-log scatter against the size curve.
-- **Model & validation.** The fitted coefficients, Evidence Tables 1–3,
-  the category table, two diagnostic charts and a five-slider sensitivity
-  sandbox that re-prices the whole board live.
+## Reproduce
 
-## The model, in plain words
-
-**Launch value** follows a plain OLS log-log size curve: a protocol's
-launch value grows with its TVL, `log(launch) = α + β·log(TVL)`, with
-α = 9.113259830729653 and β = 0.3940000280039388. A Duan smearing factor
-φ = 1.4662044279343767 corrects the log bias, and conformal bands
-(q75 = ±1.1643279019171002, q90 = ±2.3269400274808465) show the range.
-
-**Token odds** are a scale-coupled Day-0 plus cubic Weibull mixture-cure
-model. A protocol may launch on day zero, or it may launch later with a
-hazard that rises with the cube of its age; the two are mixed by a
-launch-logit that depends on the protocol's category and size. The
-posterior odds are what remains after conditioning on the fact that it
-has not launched yet.
-
-**Implied value** is launch value × posterior odds. **Farm economics**
-price a concrete plan: the cheapest chain to farm on, a capital ticket by
-TVL, a hold period by age, gas, the 4.5% T-bill opportunity cost, and a
-6% airdrop pool share split across the wallets that would share it. A
-protocol is FARM when the plan nets more than $25/hour, MARGINAL when it
-nets something but less than that, SKIP when it nets nothing.
-
-## Headline numbers
-
-- Total board EV **$1,440,068,816**; conditional launch value $2,738,525,425.
-- Verdicts **38 FARM / 119 MARGINAL / 41 SKIP**; board checksum `8287f6cb`.
-- Top 5: Veda $35,541,864 · USDD $35,481,103 · Sentora Curator $30,417,076 ·
-  Bittensor dTAO $28,800,044 · Steakhouse Financial $27,608,056.
-- Validation: LOO Brier 0.1892 / AUC 0.781; WF Brier 0.2155 / AUC 0.648;
-  WF miss ×2.08, LOO miss ×3.27; log-RMSE 1.967 / 2.041.
-- Dilution exponent is the fitted β_TVL = 0.394000, never a hand-picked 0.55.
-
-## Rebuild
-
-```
-node main.ts ./snapshot.json ./output
+```sh
+node main.ts            # build dashboard/data.js, output/board.json, output/dossier.json
+node main.ts --check    # gate only: verifier + mutation tests + metric recompute
 ```
 
-Reads `snapshot.json`, writes `board.json` and `dashboard/data.js`, copies
-the dashboard into `output/dashboard/`, injects the eight static evidence
-fragments into `index.html`, and builds `dossier.json` (text 65,376 bytes,
-uncut) once the four screenshots are in `screenshots/`. Run
-`node self-test.mjs` for the 39-check verification suite.
+`main.ts` takes an optional snapshot path; by default it reads the kit input
+snapshot (`../makefun-token-radar-kit-new/token-radar-01-kit/input/snapshot.json`).
+Open `dashboard/index.html` in a browser to view the board. Screenshots:
+`1-board.png` (board + validation cover), `2-detail.png` (detail derivation +
+farm plan), `3-filtered.png` (FARM filter active).
+
+## Data and populations
+
+Snapshot: DefiLlama protocols as of 2026-11-14, 758 protocols, 40 watchlist
+IDs, $50M TVL floor. Ledger: 77 ranked (no token symbol in snapshot, TVL at
+or above floor, farmable category; all 40 watchlist members included
+regardless of category) + 416 live-token (symbol present) + 265 set aside
+(55 structural/exchange-issued — CEX, bridges, chain/payment infrastructure,
+exchange-issued staking wrappers — and 210 below floor). Counts sum to 758
+and are verified in code.
+
+## Models
+
+**Value (fitted).** Plain OLS of ln(market cap) on ln(TVL/$50M) over the 128
+traded peers with positive market cap. One log parameterization is used by
+the evaluator, the detail derivation and the sandbox. The prediction is a
+conditional median; no smearing factor is claimed (peer residuals are
+heavy-tailed). The 80% band uses leave-one-out residual quantiles.
+A pre-specified growth term, asinh(change_7d/10), was tested against the
+baseline by leave-one-out log-RMSE and rejected (it made LOO loss worse), so
+7-day change is displayed but does not move value. Per-observation LOO
+records (slug, outcome, prediction, baseline, growth prediction) are in
+`output/board.json`; dashboard metrics are computed from those records.
+
+**Propensity (fitted, cross-sectional).** Logistic regression (ridge 1.0)
+for the target "token symbol present in snapshot" on the 645 protocols with
+known listing dates. Features: ln(TVL/$50M), ln(1 + age/365), and the
+category token rate shrunk toward the base rate with 10 pseudo-observations.
+Evaluation is a deterministic 5-fold split by slug order with every learned
+transform (category rate, median age imputation, coefficients) refit inside
+each fold; AUC and Brier are computed from the per-observation records in
+`output/board.json`. For a no-symbol protocol the fitted value is a
+tokenization-propensity score — it is **not** a forecast that the protocol
+launches by any date, and implied value is a ranking index in dollars, not
+a promised airdrop. Missing listing dates use the training median age,
+labelled in the detail view; they are never silently treated as maximum age.
+
+**Farm economics (assumptions, labelled).** Pool share (3% of implied),
+competing wallets (1500 × sqrt(TVL/$50M)), per-chain gas, 10 bps swap fee,
+4.5% capital opportunity cost, capital ticket by TVL tier, hold days by age,
+and the $25/active-hour hurdle are assumptions or user preferences, never
+fitted parameters. Each plan binds the category's concrete rewarded action
+to the protocol name and its cheapest chain, and builds costs transaction by
+transaction: bridge/swap, approve + enter, monthly periodic action, claim,
+exit, plus opportunity cost. No step cost is negative and none is a split of
+a total. FARM requires net > 0 and net/active-hour ≥ $25 under the base
+scenario; sensitivity to pool share is shown in the detail view.
+
+## Consistency guarantees (gate)
+
+`node main.ts --check` verifies: unique slugs; all 40 watchlist IDs present;
+ledger sums to 758; ranking by implied value; implied = conditional ×
+propensity per row; every farm step cost ≥ 0 and step costs sum to the plan
+total; net = gross − cost; detail derivation equals evaluator for every row;
+validation metrics recompute from records. Mutation tests (change one EV,
+delete one watchlist row, break the ranking) must each be detected. The
+dashboard checkstrip renders the same verifier's actual results in the
+browser. Board, detail and sandbox share one state; the slope slider pivots
+at $250M TVL and reset returns to baseline.
+
+## Limits
+
+One snapshot: no time-based holdout is possible, and the age split is never
+called one. Value errors are large (median LOO fold error ≈ ×3.4); the band
+is wide because peer market caps are. Propensity is cross-sectional
+prevalence, not launch timing. Farm rewards depend entirely on the labelled
+pool/wallet assumptions.
+
+## License
+
+MIT.
