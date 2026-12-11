@@ -1,152 +1,262 @@
-// Dashboard: one state; decisions from RadarCore at full precision.
 'use strict';
-const model = RadarCore.buildAll(globalThis.RADAR_DATA);
-let params = {...model.baselineParams}, board = model.board, selected = null;
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g,(c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const usd = (v) => v >= 1e9 ? '$'+(v/1e9).toFixed(2)+'B' : v >= 1e6 ? '$'+(v/1e6).toFixed(2)+'M'
-: v >= 1e3 ? '$'+(v/1e3).toFixed(1)+'k' : '$'+v.toFixed(2);
-const usdFull = (v) => '$'+v.toLocaleString('en-US',{maximumFractionDigits:2});
-const pct = (v) => (v === null ? 'n/a' : (v > 0 ? '+' : '')+v.toFixed(1)+'%');
-$('asof').textContent = model.data.asOf;
-for (const c of [...new Set(board.rows.map((r) => r.category))].sort()) {
-const o = document.createElement('option'); o.value = c; o.textContent = c; $('f-category').appendChild(o);
+const $=id=>document.getElementById(id);
+const snapshot=Radar.decodeData(window.RADAR_DATA);
+snapshot.metrics=window.RADAR_METRICS||null;
+const built=Radar.build(snapshot),rows=built.rows,S=built.summary;
+const fmt$=x=>'$'+Math.round(x).toLocaleString('en-US');
+const fmtM=x=>x>=1e6?'$'+(x/1e6).toFixed(2)+'M':fmt$(x);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const BASE={P:0.03,M:1,hurdle:25,L:0,extra:0};
+let state=fresh();
+function fresh(){return{q:'',cat:'',verdict:'',watch:false,selOnly:false,sort:'rank',page:0,
+detail:null,ledger:false,params:{...BASE},selected:[],edits:{},budgetCap:500,budgetMin:240,
+loftyFees:false,error:''};}
+const econOf=r=>Radar.econ(r,{...state.params,...(state.edits[r.slug]||{})});
+function countsFor(opt){const c={FARM:0,MARGINAL:0,SKIP:0};
+for(const r of rows)c[Radar.econ(r,opt).verdict]++;return c;}
+const badge=v=>`<span class="badge ${v==='FARM'?'farm':v==='MARGINAL'?'marg':'skip'}">MODEL ${v}</span>`;
+function renderEvidence(){
+const ve=S.valueEval,pe=S.propEval;
+$('snapDate').textContent=S.asOf==='2026-11-14'?'14 November 2026':S.asOf;
+const kpi=(v,l)=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+$('evidence').innerHTML=
+kpi(`${S.ranked} ranked`,`${S.total} ledger = ${S.ranked} + ${S.recorded} recorded + ${S.aside} aside`)+
+(ve?kpi(`${ve.looRmse.toFixed(3)} vs ${ve.looBase.toFixed(3)}`,'value LOO log-RMSE vs median-multiple')+
+kpi(`${ve.cohortRmse.toFixed(3)} vs ${ve.cohortBase.toFixed(3)}`,`later-listed cohort (${ve.cohortN[0]}/${ve.cohortN[1]}, ${ve.cohortPick})`):'')+
+(pe?kpi(`${pe.brier.toFixed(3)} vs ${pe.base.toFixed(3)}`,'propensity nested Brier vs prevalence')+
+kpi(`${pe.cohortBrier.toFixed(3)} vs ${pe.cohortBase.toFixed(3)}`,`later-listed Brier (${pe.cohortN[0]}/${pe.cohortN[1]})`):'')+
+kpi(`${S.pricedPeers}/${S.markerPos}`,'priced peers of marker-positive eligible')+
+(ve?kpi('×'+ve.medianMiss.toFixed(2),'median held-out miss')+
+kpi(`${ve.cov80}/${S.pricedPeers}`,'80% band coverage (nested)'):'');
+const line=c=>`${c.FARM} MODEL FARM / ${c.MARGINAL} MARGINAL / ${c.SKIP} SKIP`;
+$('stress').innerHTML=`<b>Scenario stress (separate counterfactuals):</b> baseline ${line(countsFor(BASE))}`+
+` → principal stress 1% ${line(countsFor({...BASE,L:0.01}))}`+
+` → pool 1% + crowd ×2 ${line(countsFor({P:0.01,M:2,hurdle:25,L:0,extra:0}))}`+
+` <span class="small">Rank stability: 128 resamples, forms fixed — not launch/profit probability.</span>`;
+const errs=Radar.verify(built,snapshot);
+$('validationBody').innerHTML=errs.length?'<span class="err">'+errs.map(esc).join('<br>')+'</span>':
+`Engine self-check passed: ${S.ranked} rows, watchlist ${S.watch}/${snapshot.watchlist.length}, `+
+`total implied ${fmt$(S.totalImplied)}, bootstrap top-10 counts sum 1280, step budgets reconcile.`;
 }
-function renderKpis() {
-const ve = model.valueEval, pe = model.propEval;
-const cards = [
-['×'+ve.miss.toFixed(2), `median held-out value miss · nested LOO log-RMSE ${ve.rmse.toFixed(3)} vs flat-multiple ${ve.baseRmse.toFixed(3)} (n=${ve.n})`],
-[pe.brier.toFixed(3), `propensity Brier, nested 5-fold · baseline ${pe.baseBrier.toFixed(3)} (n=${pe.n})`],
-[pe.auc.toFixed(3), 'propensity AUC, same held-out records'],
-[Math.round(100*ve.cov50/ve.n)+'% / '+Math.round(100*ve.cov80/ve.n)+'%',
-`outer interval coverage, nominal 50%/80% (${ve.cov50}/${ve.n}, ${ve.cov80}/${ve.n})`],
-[board.counts.FARM+' FARM', `${board.counts.MARGINAL} marginal · ${board.counts.SKIP} skip · implied total ${usd(board.totalImplied)}`],
-['40/40', 'watchlist on board · ledger 198+416+144=758'],
-];
-$('kpis').innerHTML = cards.map(([b,s]) => `<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+function renderControls(){
+const cats=[...new Set(rows.map(r=>r.category))].sort(),p=state.params;
+$('controls').innerHTML=`
+<label>Search<input id="q" value="${esc(state.q)}" placeholder="name or slug"></label>
+<label>Category<select id="cat"><option value="">All</option>
+${cats.map(c=>`<option ${c===state.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
+<label>Verdict<select id="verdict"><option value="">All</option>
+${['FARM','MARGINAL','SKIP'].map(v=>`<option ${v===state.verdict?'selected':''}>${v}</option>`).join('')}</select></label>
+<label>Sort<select id="sort">
+${[['rank','Canonical rank'],['netHour','Net/hour'],['boot','Bootstrap median'],['tvl','TVL']]
+.map(([v,l])=>`<option value="${v}" ${v===state.sort?'selected':''}>${l}</option>`).join('')}</select></label>
+<label>Pool %<input id="pool" type="number" step="0.1" value="${p.P*100}"></label>
+<label>Crowd ×<input id="crowd" type="number" step="0.1" value="${p.M}"></label>
+<label>Hurdle $/h<input id="hurdle" type="number" step="1" value="${p.hurdle}"></label>
+<label>Loss stress %<input id="loss" type="number" step="0.1" value="${p.L*100}"></label>
+<label><span><input id="watch" type="checkbox" ${state.watch?'checked':''}> Watchlist</span></label>
+<label><span><input id="selOnly" type="checkbox" ${state.selOnly?'checked':''}> Selected only</span></label>
+<button id="ledgerBtn">${state.ledger?'Board':'Ledger 758'}</button>
+<button id="resetBtn">Reset</button>
+${state.error?`<span class="err">${esc(state.error)}</span>`:''}`;
+const onFilter=()=>{state.selected=state.selected.filter(s=>filteredRows().some(r=>r.slug===s));
+state.page=0;render();};
+$('q').oninput=e=>{state.q=e.target.value;onFilter();};
+$('cat').onchange=e=>{state.cat=e.target.value;onFilter();};
+$('verdict').onchange=e=>{state.verdict=e.target.value;onFilter();};
+$('sort').onchange=e=>{state.sort=e.target.value;state.page=0;render();};
+$('watch').onchange=e=>{state.watch=e.target.checked;onFilter();};
+$('selOnly').onchange=e=>{state.selOnly=e.target.checked;state.page=0;render();};
+const onParam=()=>{
+const next={P:Number($('pool').value)/100,M:Number($('crowd').value),
+hurdle:Number($('hurdle').value),L:Number($('loss').value)/100,extra:0};
+const errs=Radar.validateParams({C:100,H:30,G:0.25,...next});
+state.error=errs.join('; ');
+if(!errs.length)state.params=next;
+render();};
+for(const id of['pool','crowd','hurdle','loss'])$(id).onchange=onParam;
+$('ledgerBtn').onclick=()=>{state.ledger=!state.ledger;state.detail=null;render();};
+$('resetBtn').onclick=()=>{state=fresh();render();};
+$('stateLine').textContent=JSON.stringify(state.params)===JSON.stringify(BASE)?'Baseline scenario':
+`Scenario: pool ${(state.params.P*100).toFixed(1)}%, crowd ×${state.params.M}, hurdle $${state.params.hurdle}/h, loss ${(state.params.L*100).toFixed(1)}%`;
 }
-function renderChecks() {
-$('checkstrip').innerHTML = RadarCore.verify(model,board).map((c) =>
-`<span class="pill${c.ok ? '' : ' fail'}">${c.ok ? '✓' : '✗'} ${esc(c.label)}</span>`).join('');
+function filteredRows(){
+let out=rows.filter(r=>
+(!state.q||(r.name+' '+r.slug).toLowerCase().includes(state.q.toLowerCase()))&&
+(!state.cat||r.category===state.cat)&&(!state.watch||r.watch)&&
+(!state.selOnly||state.selected.includes(r.slug))&&
+(!state.verdict||econOf(r).verdict===state.verdict));
+if(state.sort==='netHour')out=[...out].sort((a,b)=>econOf(b).netHour-econOf(a).netHour);
+if(state.sort==='boot')out=[...out].sort((a,b)=>a.bootMedian-b.bootMedian||a.rank-b.rank);
+if(state.sort==='tvl')out=[...out].sort((a,b)=>b.tvl_usd-a.tvl_usd);
+return out;
 }
-function visibleRows() {
-const q = $('f-search').value.trim().toLowerCase();
-const cat = $('f-category').value, verdict = $('f-verdict').value, ticket = $('f-ticket').value;
-const rows = board.rows.filter((r) => (!cat || r.category === cat) && (!verdict || r.verdict === verdict) &&
-(!ticket || r.plan.capital === Number(ticket)) && (!$('f-watch').checked || r.watch) &&
-(!q || (r.name+' '+r.slug+' '+r.category+' '+r.plan.chain).toLowerCase().includes(q)));
-const key = { rank:(a,b) => a.rank-b.rank, implied:(a,b) => b.implied-a.implied,
-net:(a,b) => b.plan.netHour-a.plan.netHour, tvl:(a,b) => b.tvl-a.tvl,
-score:(a,b) => b.propensity-a.propensity, name:(a,b) => a.name.localeCompare(b.name) }[$('f-sort').value];
-return rows.sort(key);
-}
-function renderBoard() {
-const rows = visibleRows();
-$('shown').textContent = rows.length+' of '+board.rows.length+' ranked shown · rank is the full-board rank';
-$('board-body').innerHTML = rows.map((r) => `<tr data-slug="${esc(r.slug)}" class="${r.slug === selected ? 'selected' : ''}">
-<td>${r.rank}</td>
-<td><span class="pname">${esc(r.name)}</span>${r.watch ? ' <span class="star">★</span>' : ''}<br><span class="slug">${esc(r.slug)}</span></td>
-<td>${esc(r.category)}</td>
-<td class="num">${usd(r.tvl)}<br><span class="${r.growth !== null && r.growth < 0 ? 'neg' : 'pos'}">${pct(r.growth)}</span></td>
-<td class="num">${usd(r.conditional)}<br><span class="small">${usd(r.band80[0])} … ${usd(r.band80[1])}</span></td>
-<td class="num">${r.propensity.toFixed(3)}</td><td class="num"><b>${usd(r.implied)}</b></td>
-<td>${usd(r.plan.capital)} · ${esc(r.plan.chain)}</td>
-<td class="num">${r.plan.netHour < 0 ? '−' : ''}$${Math.abs(r.plan.netHour).toFixed(0)}<br><span class="small">${r.plan.hold}d hold</span></td>
-<td><span class="verdict v-${r.verdict}">${r.verdict}</span></td></tr>`).join('');
-for (const tr of $('board-body').querySelectorAll('tr'))
-tr.addEventListener('click',() => { selected = tr.dataset.slug; renderBoard(); renderDetail(); $('detail').scrollIntoView({block:'start'}); });
-}
-function renderDetail() {
-const r = board.rows.find((x) => x.slug === selected);
-if (!r) { $('detail').innerHTML = '<p class="note">Select a row for derivation and farm plan.</p>'; return; }
-const p = r.plan;
-const sens = [0.01,0.03,0.06].map((pool) => {
-const alt = RadarCore.buildBoard(model,{...params,pool}).rows.find((x) => x.slug === r.slug);
-return `pool ${(pool*100).toFixed(0)}%: net $${alt.plan.netHour.toFixed(2)}/h (${alt.verdict})`;
-}).join(' · ');
-$('detail').innerHTML = `<div class="detail-card">
-<h2>#${r.rank} ${esc(r.name)}${r.watch ? ' ★' : ''} · ${esc(r.category)} · TVL ${usd(r.tvl)} · age ${r.age === null ? 'unknown' : r.age+'d'} · chain ${esc(p.chain)}</h2>
-<div class="deriv">
-ln(conditional) = ${board.pivotIntercept.toFixed(4)} + ${params.slope.toFixed(4)} × ln(TVL/$250M) = ${board.pivotIntercept.toFixed(4)} + ${params.slope.toFixed(4)} × ${r.logRatio.toFixed(4)} = ${r.logPred.toFixed(4)}<br>
-conditional = exp(${r.logPred.toFixed(4)}) = ${usdFull(r.conditional)} · 50% band ${usd(r.band50[0])} … ${usd(r.band50[1])} · 80% ${usd(r.band80[0])} … ${usd(r.band80[1])}<br>
-implied = ${usdFull(r.conditional)} × propensity ${r.propensity.toFixed(4)} = <b>${usdFull(r.implied)}</b> (rounded once)
-</div>
-<p>Farm scenario (assumptions, not fitted): capital ${usd(p.capital)}, hold ${p.hold}d, ~${Math.round(p.wallets).toLocaleString('en-US')} wallets (assumed), pool ${(params.pool*100).toFixed(1)}% of implied (assumed), hurdle $${params.hurdle}/active hour.</p>
-<p class="small">Sensitivity: ${esc(sens)}</p>
-<table class="steps"><tbody>${p.steps.map((s) =>
-`<tr><td>${esc(s.text)}</td><td class="num">${s.tx} tx</td><td class="num">$${s.cost.toFixed(2)}</td><td class="num">${s.minutes}m</td></tr>`).join('')}
+function renderBoard(){
+const list=filteredRows(),per=25,pages=Math.max(1,Math.ceil(list.length/per));
+state.page=Math.min(state.page,pages-1);
+const pageRows=list.slice(state.page*per,state.page*per+per);
+$('view').innerHTML=`
+<p class="small">${state.selOnly?`Selected only: ${list.length} of ${rows.length}`:
+`Showing ${list.length} of ${rows.length} ranked`} · canonical rank is by implied screening value;
+economic sorting never changes it. Click row for detail; tick ≤3 for workbench.</p>
+<table><thead><tr><th></th><th class="num">Rank</th><th>Protocol</th><th class="num">TVL</th>
+<th class="num">Implied</th><th class="num">Cond. 80% band</th><th class="num">Boot rank p10–p90</th>
+<th class="num">Peers</th><th class="num">Net/h</th><th>Verdict</th><th>Route</th></tr></thead>
+<tbody>${pageRows.map(r=>{const e=econOf(r);return`<tr data-slug="${r.slug}">
+<td><input type="checkbox" class="sel" data-slug="${r.slug}" ${state.selected.includes(r.slug)?'checked':''}></td>
+<td class="num">${r.rank}</td>
+<td><b>${esc(r.name)}</b><br><span class="small">${esc(r.category)}${r.watch?' · watchlist':''} · prop ≈${r.prop.toFixed(3)}</span></td>
+<td class="num">${fmtM(r.tvl_usd)}</td><td class="num"><b>${fmtM(r.implied)}</b></td>
+<td class="num">${fmtM(r.band80[0])}–${fmtM(r.band80[1])}</td>
+<td class="num">${r.bootP10}–${r.bootP90}<br><span class="small">med ${r.bootMedian}, top10 ${r.bootTop10}/128</span></td>
+<td class="num">${r.peerN}${r.peerCross?'*':''}</td>
+<td class="num">$${e.netHour.toFixed(2)}</td><td>${badge(e.verdict)}</td>
+<td><span class="badge route">${r.readiness}</span></td></tr>`;}).join('')}
 </tbody></table>
-<p class="net${p.net <= 0 ? ' bad' : ''}">Gross $${p.gross.toFixed(2)} − cost $${p.cost.toFixed(2)} = net $${p.net.toFixed(2)} over ${p.hours.toFixed(2)} active hours = $${p.netHour.toFixed(2)}/h → ${r.verdict}</p>
-</div>`;
+<p class="small">* no same-category peer; global analogues in detail (cross-category).</p>
+<div class="pager"><button id="prev" ${state.page===0?'disabled':''}>← Prev</button>
+<span>Page ${state.page+1} / ${pages}</span>
+<button id="next" ${state.page>=pages-1?'disabled':''}>Next →</button></div>
+${renderWorkbench()}`;
+document.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=ev=>{
+if(ev.target.classList.contains('sel'))return;
+state.detail=tr.dataset.slug;render();});
+document.querySelectorAll('.sel').forEach(cb=>cb.onchange=()=>{
+const slug=cb.dataset.slug;
+if(cb.checked){
+if(state.selected.length>=3)state.error='Workbench holds at most 3 candidates';
+else state.selected.push(slug);
+}else state.selected=state.selected.filter(s=>s!==slug);
+render();});
+$('prev').onclick=()=>{state.page--;render();};
+$('next').onclick=()=>{state.page++;render();};
+bindWorkbench();
 }
-function renderEvidence() {
-const ve = model.valueEval, pe = model.propEval;
-const vRows = model.valueDiag.map((d) => `<tr><td>${esc(d.cand.label)}${d.cand.id === model.valueCand.id ? ' <b>(selected)</b>' : ''}</td><td class="num">${d.looRmse.toFixed(4)}</td><td class="num">${d.cohortRmse.toFixed(4)}</td></tr>`).join('');
-const pRows = model.propDiag.map((d) => `<tr><td>${esc(d.cand.label)}${d.cand.id === model.propCand.id ? ' <b>(selected)</b>' : ''}</td><td class="num">${d.foldBrier.toFixed(4)}</td><td class="num">${d.cohortBrier.toFixed(4)}</td></tr>`).join('');
-$('tab-evidence').innerHTML = `<div class="ev-grid">
-<div class="ev-card"><h3>Value candidates (92 priced peers)</h3>
-<table><thead><tr><th>Candidate</th><th class="num">LOO log-RMSE</th><th class="num">Cohort log-RMSE</th></tr></thead><tbody>${vRows}</tbody></table>
-<p>Adoption needs both diagnostics won. Headline nested: selection, fitting, interval calibration repeat in
-each outer fold. Nested LOO log-RMSE <b>${ve.rmse.toFixed(4)}</b> vs flat-multiple ${ve.baseRmse.toFixed(4)};
-median miss ×${ve.miss.toFixed(2)}; coverage ${ve.cov50}/${ve.n} (50%), ${ve.cov80}/${ve.n} (80%). Nested
-cohort (${ve.cohortTrain}/${ve.cohortTest}, ${esc(ve.cohortCand)}): ${ve.cohortRmse.toFixed(4)} vs
-${ve.cohortBase.toFixed(4)}. Cohort = listing-age holdout, not walk-forward. Growth lost both, rejected;
-7d growth shown as data only.</p></div>
-<div class="ev-card"><h3>Propensity candidates (442 eligible)</h3>
-<table><thead><tr><th>Candidate</th><th class="num">5-fold Brier</th><th class="num">Cohort Brier</th></tr></thead><tbody>${pRows}</tbody></table>
-<p>Target: recorded marker (symbol/Gecko ID), ${pe.positives}/${pe.n}. Category encoding, median age, baseline
-relearned per fold. Nested 5-fold Brier <b>${pe.brier.toFixed(4)}</b> vs baseline ${pe.baseBrier.toFixed(4)};
-AUC ${pe.auc.toFixed(4)}. Nested cohort (${pe.cohortTrain}/${pe.cohortTest}, ${esc(pe.cohortCand)}):
-${pe.cohortBrier.toFixed(4)} vs ${pe.cohortBase.toFixed(4)}. Growth won 5-fold, lost cohort, rejected.
-Score = prevalence, not launch forecast.</p></div>
-<div class="ev-card"><h3>Population</h3>
-<p>758 = 198 ranked (40 watchlist + 20 off-list ≥$50M + 138 early) + 416 recorded-token + 144 set aside with
-reasons. Excluded: CEX/bridge/liquid-staking/restaking/restaked-BTC, versioned names, wrapped/staked names,
-exchange-prefixed; watchlist mandatory. Same rule: 92 peers, 442 propensity observations.</p></div>
-<div class="ev-card"><h3>Farm assumptions</h3>
-<p>Pool 3% of implied, 1,500 wallets at $50M × sqrt(TVL), 180d season, ticket by TVL, hold by age, tx-level
-gas on cheapest recorded chain, 10 bps swaps, 4.5% opportunity cost, $25/active-hour hurdle. None fitted;
-scenario panel moves them together, verdicts/KPIs/ranks recompute from one state. Metadata does not prove
-any action/reward exists.</p></div>
-</div>`;
+const wbRows=()=>state.selected.map(s=>rows.find(r=>r.slug===s)).filter(Boolean);
+function aggregate(list,opt){
+const t={cap:0,capDays:0,minutes:0,gross:0,cost:0,net:0,feeCash:0,opp:0};
+for(const r of list){
+const e=Radar.econ(r,{...opt,...(state.edits[r.slug]||{})});
+t.cap+=e.C;t.capDays+=e.C*e.H;t.minutes+=e.minutes;t.gross+=e.gross;
+t.cost+=e.cost;t.net+=e.net;t.feeCash+=e.feeCash;t.opp+=e.oppCost;}
+t.netHour=t.minutes?t.net/(t.minutes/60):0;
+return t;
 }
-function renderLedger() {
-const q = $('l-search').value.trim().toLowerCase(), group = $('l-group').value;
-const rows = model.data.all.filter((p) => (!group || p.group === group) && (!q || (p.slug+' '+p.name).toLowerCase().includes(q)));
-$('l-shown').textContent = rows.length+' of 758 identities';
-$('ledger-body').innerHTML = rows.map((p) =>
-`<tr><td>${esc(p.slug)}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${esc(p.group)}</td><td>${esc(p.ledgerReason)}</td></tr>`).join('');
+function renderWorkbench(){
+const list=wbRows();
+if(!list.length)return'<p class="small">Workbench empty — tick ≤3 candidates: baseline vs 1% stress vs adverse pool/crowd.</p>';
+const base=aggregate(list,state.params),
+stress=aggregate(list,{...state.params,L:0.01}),
+adverse=aggregate(list,{P:0.01,M:2,hurdle:state.params.hurdle,L:0,extra:0});
+const cell=e=>`${badge(e.verdict)}<br><span class="small">$${e.netHour.toFixed(2)}/h</span>`;
+const rowHtml=r=>{
+const edit=state.edits[r.slug]||{};
+const e=econOf(r),
+es=Radar.econ(r,{...state.params,L:0.01,...edit}),
+ea=Radar.econ(r,{P:0.01,M:2,hurdle:state.params.hurdle,L:0,extra:0,...edit});
+return`<tr><td><b>${esc(r.name)}</b> <span class="small">#${r.rank}</span></td>
+<td class="num"><input class="wbC" data-slug="${r.slug}" type="number" value="${edit.C??r.C}" style="width:70px"></td>
+<td class="num"><input class="wbH" data-slug="${r.slug}" type="number" value="${edit.H??r.H}" style="width:60px"></td>
+<td class="num">${e.minutes}</td><td>${cell(e)}</td><td>${cell(es)}</td><td>${cell(ea)}</td>
+<td class="num">pool ≥${(e.poolHurdle*100).toFixed(2)}%<br><span class="small">crowd ≤${e.crowdMax.toFixed(2)}×</span></td>
+<td><span class="badge route">${r.readiness}</span></td></tr>`;};
+const lofty=list.find(r=>r.slug==='lofty');
+let loftyHtml='';
+if(lofty){
+const e=econOf(lofty),sensCost=e.cost-0.002*e.C+0.055*e.C,sensNet=e.gross-sensCost;
+loftyHtml=`<p><label><input type="checkbox" id="loftyFees" ${state.loftyFees?'checked':''}>
+Lofty documented-fee sensitivity</label> <span class="small">(FAQ: 2.5% buy + 3% sale; replaces 0.2% swap allowance — not a quote)</span>
+${state.loftyFees?`<br>Lofty sensitivity: cost $${sensCost.toFixed(2)}, net $${sensNet.toFixed(2)},
+$${(sensNet/e.hours).toFixed(2)}/h → ${badge(sensNet<=0?'SKIP':sensNet/e.hours>=state.params.hurdle?'FARM':'MARGINAL')}`:''}</p>`;
 }
-function renderPeers() {
-$('peers-body').innerHTML = model.peers.map((p) => `<tr><td><span class="pname">${esc(p.name)}</span><br><span class="slug">${esc(p.slug)}</span></td>
-<td>${esc(p.category)}</td><td class="num">${usd(p.tvl)}</td><td class="num">${usd(p.mcap)}</td>
-<td class="num">${p.age === null ? 'unknown' : p.age}</td><td class="num">${pct(p.growth)}</td></tr>`).join('');
+return`<h3>Workbench (${list.length} selected)</h3>
+<table><thead><tr><th>Candidate</th><th class="num">Capital $</th><th class="num">Hold d</th>
+<th class="num">Minutes</th><th>Baseline</th><th>Loss 1%</th><th>Pool 1% crowd ×2</th>
+<th class="num">Thresholds</th><th>Route</th></tr></thead>
+<tbody>${list.map(rowHtml).join('')}</tbody></table>
+<p>Deployed capital <b>$${base.cap}</b> (budget $${state.budgetCap}, remaining $${state.budgetCap-base.cap})
+${base.cap>state.budgetCap?'<span class="err">OVER BUDGET</span>':''} · capital-days ${base.capDays.toLocaleString()} ·
+active ${base.minutes} min (budget ${state.budgetMin}, remaining ${state.budgetMin-base.minutes})
+${base.minutes>state.budgetMin?'<span class="err">OVER TIME</span>':''}<br>
+Baseline gross $${base.gross.toFixed(2)} − cost $${base.cost.toFixed(2)} = net <b>$${base.net.toFixed(2)}</b>
+($${base.netHour.toFixed(2)}/active h) · loss-1% net $${stress.net.toFixed(2)} · adverse net $${adverse.net.toFixed(2)}<br>
+<span class="small">Cash fee allowance $${base.feeCash.toFixed(2)} + opportunity cost $${base.opp.toFixed(2)};
+conservative cash needed $${(base.cap+base.feeCash).toFixed(2)}. Scenario sums, not expected income.</span></p>
+<label>Budget capital $<input id="budgetCap" type="number" value="${state.budgetCap}" style="width:80px"></label>
+<label>Budget minutes<input id="budgetMin" type="number" value="${state.budgetMin}" style="width:80px"></label>
+${loftyHtml}`;
 }
-function syncScenario() {
-$('in-pool').value = params.pool*100; $('v-pool').textContent = (params.pool*100).toFixed(1)+'%';
-$('in-wallet').value = params.walletMult; $('v-wallet').textContent = params.walletMult.toFixed(2)+'×';
-$('in-hurdle').value = params.hurdle; $('v-hurdle').textContent = '$'+params.hurdle;
-$('in-slope').value = params.slope; $('v-slope').textContent = params.slope.toFixed(3);
-const isBase = JSON.stringify(params) === JSON.stringify(model.baselineParams);
-$('state-badge').textContent = isBase ? 'baseline' : 'scenario (validation KPIs remain baseline)';
-$('state-badge').className = 'badge'+(isBase ? '' : ' scenario');
+function bindWorkbench(){
+document.querySelectorAll('.wbC,.wbH').forEach(inp=>inp.onchange=()=>{
+const slug=inp.dataset.slug,r=rows.find(x=>x.slug===slug);
+const edit={...(state.edits[slug]||{})};
+edit[inp.classList.contains('wbC')?'C':'H']=Number(inp.value);
+const errs=Radar.validateParams({...state.params,C:edit.C??r.C,H:edit.H??r.H,G:r.G});
+state.error=errs.join('; ');
+if(!errs.length)state.edits[slug]=edit;
+render();});
+const bc=$('budgetCap'),bm=$('budgetMin'),lf=$('loftyFees');
+if(bc)bc.onchange=()=>{state.budgetCap=Number(bc.value);render();};
+if(bm)bm.onchange=()=>{state.budgetMin=Number(bm.value);render();};
+if(lf)lf.onchange=()=>{state.loftyFees=lf.checked;render();};
 }
-function refresh() {
-board = RadarCore.buildBoard(model, params);
-syncScenario(); renderKpis(); renderChecks(); renderBoard(); renderDetail();
+function renderDetail(){
+const r=rows.find(x=>x.slug===state.detail);
+if(!r){state.detail=null;return renderBoard();}
+const e=econOf(r),steps=Radar.planSteps(r,e),wf=r.workflow;
+$('view').innerHTML=`
+<button id="back">← Back to board</button>
+<h2 style="margin:10px 0 2px">#${r.rank} ${esc(r.name)} <span class="small">${esc(r.category)} · ${r.chains.map(esc).join(', ')}</span></h2>
+<p>${badge(e.verdict)} <span class="badge route">ROUTE ${r.readiness}</span>
+${wf?'<span class="badge route">WORKFLOW DOCUMENTED / ROUTE &amp; ELIGIBILITY UNVERIFIED</span>':''}
+<span class="small">TVL ${fmt$(r.tvl_usd)} · listed age ${r.ageDays===null?'unknown':r.ageDays+' days'} ·
+7d change ${r.change_7d===null?'n/a':r.change_7d.toFixed(2)+'%'} (shown, not in valuation)</span></p>
+<div class="grid">
+<div class="card"><h3>Value derivation</h3>
+<p>Conditional proxy ≈ ${fmt$(r.cond)}<br>× marker propensity ≈ ${r.prop.toFixed(4)}<br>
+= implied screening value <b>${fmt$(r.implied)}</b></p>
+<p class="small">50% band ${fmtM(r.band50[0])}–${fmtM(r.band50[1])} ·
+80% band ${fmtM(r.band80[0])}–${fmtM(r.band80[1])} (LOO quantiles; not earnings).</p>
+<p>Rank stability, 128 resamples (forms fixed): median ${r.bootMedian},
+p10–p90 ${r.bootP10}–${r.bootP90}, top-10 in ${r.bootTop10}/128.</p></div>
+<div class="card"><h3>Peer support</h3>
+<p>${r.peerN} priced peer(s) in ${esc(r.category)}${r.peerCross?' — none, so global size analogues below are cross-category':''}.
+${r.peerRange?`Category peer TVL range ${fmtM(r.peerRange[0])}–${fmtM(r.peerRange[1])};
+this protocol is ${r.peerInRange?'inside':'outside'} that range.`:''}</p>
+<table><thead><tr><th>Neighbor</th><th class="num">TVL</th><th class="num">Mcap</th></tr></thead>
+<tbody>${r.neighbors.map(n=>`<tr><td>${esc(n.name)}<br><span class="small">${esc(n.category)}</span></td>
+<td class="num">${fmtM(n.tvl)}</td><td class="num">${fmtM(n.mcap)}</td></tr>`).join('')}</tbody></table>
+<p class="small">Peers bound evidence; no value guarantee. Thin support stays visible.</p></div>
+<div class="card"><h3>Farm economics (scenario)</h3>
+<p>Chain ${esc(r.chain)} (fee budget $${e.G}/tx, assumption) · capital $${e.C} · hold ${e.H}d · ${e.minutes} active minutes</p>
+<p>Gross ≈ $${e.gross.toFixed(2)} − cost ≈ $${e.cost.toFixed(2)} = net ≈ $${e.net.toFixed(2)}
+→ <b>$${e.netHour.toFixed(2)}/h</b> vs hurdle $${e.hurdle}/h</p>
+<p class="small">Pool break-even ≈ ${(e.poolBE*100).toFixed(3)}% · pool hurdle ≈ ${(e.poolHurdle*100).toFixed(3)}%
+${e.poolHurdle>1?' (unreachable within 0–100% pool)':''} ·
+crowd multiplier max ≈ ${e.crowdMax.toFixed(3)}×${e.Nmax<100?' (floor-bound: hurdle unreachable by crowd alone)':''}<br>
+Effective wallets ≈ ${Math.round(e.N).toLocaleString()}, share ≈ ${(e.share*100).toFixed(4)}% of pool;
+allocation is conserved across wallets.</p></div>
+${wf?`<div class="card"><h3>${esc(wf.title)}</h3><p>${esc(wf.body)}</p>
+<p class="small">Sources (plain text, checked 11 Dec 2026):<br>${wf.sources.map(esc).join('<br>')}</p></div>`:''}
+</div>
+<h3>Plan — 10 steps, budget allowances reconcile to $${e.cost.toFixed(2)} and ${e.minutes} minutes</h3>
+<ol class="steps">${steps.map(s=>`<li>${esc(s.text)}
+<span class="small">[${s.minutes} min · $${s.cost.toFixed(2)}]</span></li>`).join('')}</ol>
+<p class="small">Allowances, not claimed transactions. Facts, assumptions, prerequisites stay separate.</p>`;
+$('back').onclick=()=>{state.detail=null;render();};
 }
-for (const id of ['f-search','f-category','f-verdict','f-ticket','f-watch','f-sort']) $(id).addEventListener('input', renderBoard);
-for (const id of ['l-search','l-group']) $(id).addEventListener('input', renderLedger);
-$('scenario-toggle').addEventListener('click',() => { $('scenario').hidden = !$('scenario').hidden; });
-$('in-pool').addEventListener('input',(e) => { params.pool = Number(e.target.value)/100; refresh(); });
-$('in-wallet').addEventListener('input',(e) => { params.walletMult = Number(e.target.value); refresh(); });
-$('in-hurdle').addEventListener('input',(e) => { params.hurdle = Number(e.target.value); refresh(); });
-$('in-slope').addEventListener('input',(e) => { params.slope = Number(e.target.value); refresh(); });
-$('reset').addEventListener('click',() => { params = {...model.baselineParams}; refresh(); });
-for (const btn of document.querySelectorAll('#tabs button[data-tab]')) btn.addEventListener('click',() => {
-for (const b of document.querySelectorAll('#tabs button[data-tab]')) b.classList.toggle('active', b === btn);
-for (const t of ['board','evidence','ledger','peers']) $('tab-'+t).hidden = t !== btn.dataset.tab;
-});
-const hashDetail = new URLSearchParams(location.hash.slice(1)).get('detail');
-if (hashDetail && board.rows.some((r) => r.slug === hashDetail)) selected = hashDetail;
-renderEvidence(); renderLedger(); renderPeers(); refresh();
+function renderLedger(){
+const list=built.ledger;
+$('view').innerHTML=`<h3>Ledger — all ${list.length} snapshot protocols</h3>
+<p class="small">${S.ranked} ranked (no token recorded, eligible) · ${S.recorded} token marker recorded ·
+${S.aside} set aside. “No token recorded” ≠ proof none exists.</p>
+<table><thead><tr><th>Slug</th><th>Status</th><th>Reason</th><th>Watchlist</th></tr></thead>
+<tbody>${list.map(l=>`<tr><td>${esc(l.slug)}</td><td>${l.status}</td>
+<td>${esc(l.reason||'')}</td><td>${l.watch?'yes':''}</td></tr>`).join('')}</tbody></table>`;
+}
+function render(){
+renderEvidence();renderControls();
+if(state.ledger)renderLedger();
+else if(state.detail)renderDetail();
+else renderBoard();
+}
+render();
