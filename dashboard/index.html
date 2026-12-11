@@ -1,116 +1,68 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar — expected-value board</title>
+<title>Token Launch Radar — radar-ev-4</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="top">
- <div class="brand">
-  <div class="mark" aria-hidden="true">◉</div>
-  <div>
-   <h1>TOKEN RADAR <span class="ver" id="model-ver">radar-ev-4</span></h1>
-   <p class="tag">198 protocols recording no token (record, not proof), ranked by launch value × cure odds.</p>
-  </div>
- </div>
- <div class="meta" id="meta"></div>
+<header>
+<h1>Token Launch Radar <span class="tag">radar-ev-4 · Option B</span></h1>
+<p class="sub">Pre-token protocols ranked by implied value (launch × odds), with a six-step farm plan each. Snapshot 2026-11-14 · 758 protocols · $50M floor.</p>
+<div id="frag-accounting"><!--FRAG:ACCOUNTING--></div>
+<div id="frag-kpis"><!--FRAG:KPIS--></div>
+<div id="frag-checkstrip"><!--FRAG:CHECKSTRIP--></div>
 </header>
-<section class="acct" id="acct"><!--ACCT_BAR--></section>
-<section class="stats" id="stats"><!--KPI_STRIP--></section>
-<div class="checkstrip" id="checkstrip"><!--CHECK_STRIP--></div>
-<div class="modelstrip" id="modelstrip"></div>
-<nav class="views">
- <div class="tabgroup">
-  <button id="tab-board" class="viewtab active" type="button">Board (198)</button>
-  <button id="tab-ledger" class="viewtab" type="button">Ledger (758)</button>
-  <button id="tab-live" class="viewtab" type="button">Live comps (92)</button>
-  <button id="tab-model" class="viewtab" type="button">Model &amp; validation</button>
- </div>
- <div class="quickpills" id="quickpills">
-  <button type="button" class="qpill on" data-qf="all">All 198</button>
-  <button type="button" class="qpill" data-qf="farm">Worth Farming</button>
-  <button type="button" class="qpill" data-qf="watch">Watchlist (40)</button>
-  <button type="button" class="qpill" data-qf="offlist">Off-list ≥$50M (20)</button>
-  <button type="button" class="qpill" data-qf="saved">L1 Gas Saved</button>
- </div>
+<nav class="tabs" id="tabs">
+<button data-view="board" class="on">Board · 198</button>
+<button data-view="ledger">Ledger · 758</button>
+<button data-view="live">Live comps · 92</button>
+<button data-view="model">Model &amp; validation</button>
 </nav>
-<section id="view-board" class="view">
- <div class="filters" role="search">
-  <label class="f-search">Search<input id="f-q" type="search" placeholder="Protocol, slug, category, chain…"></label>
-  <label>Tier<select id="f-tier"><option value="">All 198</option><option value="watchlist">Watchlist (40)</option><option value="off-list">Off-list ≥$50M (20)</option><option value="early">Early &lt;$50M (138)</option></select></label>
-  <label>Verdict<select id="f-verdict"><option value="">All</option><option value="FARM">FARM (≥$25/hr)</option><option value="MARGINAL">MARGINAL ($0–$25/hr)</option><option value="SKIP">SKIP (≤$0 net)</option></select></label>
-  <label>Category<select id="f-cat"></select></label>
-  <label>Chain<select id="f-chain"></select></label>
-  <label>Min EV<select id="f-min"><option value="0">Any EV</option><option value="5000000">$5M</option><option value="10000000">$10M</option><option value="20000000">$20M</option><option value="30000000">$30M</option></select></label>
-  <button id="f-reset" type="button">Reset</button>
- </div>
- <p class="count" id="count"></p>
- <div class="tablewrap">
-  <table id="board">
-   <thead><tr>
-    <th data-sort="rank" class="num sorted">Rank</th><th data-sort="name">Protocol</th><th data-sort="category">Category · Optimal Route</th>
-    <th data-sort="tvl_usd" class="num">TVL</th><th data-sort="change_7d" class="num">7d</th><th data-sort="age_days" class="num">Tracked</th>
-    <th data-sort="token_odds" class="num">Token Odds</th><th data-sort="launch_value_usd" class="num">If It Launches · P25–P75</th>
-    <th data-sort="implied_value_usd" class="num">Implied EV</th><th data-sort="net_of_fees_usd" class="num">Verdict · Net</th><th data-sort="net_per_hour_usd" class="num">Net/Hr</th>
-   </tr></thead>
-   <tbody id="rows"></tbody>
-  </table>
- </div>
- <p class="hint">Click any row for EV math, P25–P75, L2 route, P&amp;L &amp; 6-step plan. Click headers to sort.</p>
+<div class="pills" id="pills">
+<button data-f="all" class="on">All</button>
+<button data-f="FARM">FARM</button>
+<button data-f="MARGINAL">Marginal</button>
+<button data-f="SKIP">Skip</button>
+<button data-f="watch">Watchlist</button>
+</div>
+<main>
+<section id="view-board" class="view on">
+<table id="board"><thead><tr>
+<th data-k="rank">Rank</th><th data-k="name">Protocol</th><th data-k="cat">Category</th><th data-k="tvl">TVL</th><th data-k="ch7d">7d</th><th data-k="chain">Chain</th><th data-k="implied">Implied</th><th data-k="launch">Launch</th><th data-k="odds">Odds</th><th data-k="verdict">Verdict</th><th data-k="nethr">Net/hr</th>
+</tr></thead><tbody></tbody></table>
+<p class="note">Click a row for EV derivation, P&amp;L, farm steps and comparables. Sort by clicking a header.</p>
 </section>
-<section id="view-ledger" class="view" hidden>
- <div class="filters">
-  <label class="f-search">Search 758 protocols<input id="l-q" type="search" placeholder="Slug, name, category, note…"></label>
-  <label>Bucket<select id="l-bucket"><option value="">All 758 protocols</option><option value="watchlist">Watchlist (40)</option><option value="off-list">Off-list ≥$50M (20)</option><option value="early">Early &lt;$50M (138)</option><option value="live-priced">Live comps (92)</option><option value="live-unpriced">Other live (324)</option><option value="set-aside">Set aside (144)</option></select></label>
- </div>
- <p class="count" id="l-count"></p>
- <div class="tablewrap"><table id="ledgertab"><thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market Cap</th><th>Disposition</th></tr></thead><tbody id="ledgerrows"></tbody></table></div>
+<section id="view-ledger" class="view">
+<table id="ledger"><thead><tr><th>#</th><th>Protocol</th><th>Status</th></tr></thead><tbody></tbody></table>
+<p class="note">All 758 protocols: 198 ranked, 416 live-token, 144 set aside.</p>
 </section>
-<section id="view-live" class="view" hidden>
- <p class="lede">92 live-token product comps fitting OLS β = 0.394000, conformal P25–P75, and IQR Duan φ = 1.466204.</p>
- <div class="tablewrap"><table id="livetab"><thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Realized Mcap</th><th class="num">Fitted Launch EV</th><th class="num">Conformal P25–P75</th><th class="num">Band Check</th><th class="num">Mcap / TVL</th></tr></thead><tbody id="liverows"></tbody></table></div>
+<section id="view-live" class="view">
+<table id="live"><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Age</th></tr></thead><tbody></tbody></table>
+<p class="note">The 92 priced comps behind value-model validation; plotted in the Model tab.</p>
 </section>
-<section id="view-model" class="view" hidden>
- <div class="diaggrid" id="diagcharts"></div>
- <div class="card"><h2>Fitted coefficients &amp; bootstrap SEs (B = 400)</h2>
-  <div class="tablewrap"><table id="coeftab"><thead><tr><th>Sub-model</th><th>Parameter</th><th class="num">Estimate (6-dec)</th><th class="num">Boot SE</th><th class="num">95% CI</th><th>Role</th></tr></thead><tbody id="coefrows"><!--COEF_ROWS--></tbody></table></div>
- </div>
- <div class="card"><h2>Evidence Table 1 — Value model selection (LOO n = 92 · WF n = 42)</h2>
-  <div class="tablewrap"><table id="valtermtab"><thead><tr><th>Specification / candidate term</th><th>Decision</th><th class="num">LOO Miss</th><th class="num">LOO RMSE</th><th class="num">WF Miss</th><th class="num">WF RMSE</th><th>Out-of-sample finding</th></tr></thead><tbody id="valtermrows"><!--VAL_TERM_ROWS--></tbody></table></div>
- </div>
- <div class="card"><h2>Evidence Table 2 — Token odds selection (LOO n = 442 · WF n = 230)</h2>
-  <div class="tablewrap"><table id="oddstermtab"><thead><tr><th>Specification / candidate term</th><th>Decision</th><th class="num">LOO Brier</th><th class="num">LOO AUC</th><th class="num">WF Brier</th><th class="num">WF AUC</th><th>Out-of-sample finding</th></tr></thead><tbody id="oddstermrows"><!--ODDS_TERM_ROWS--></tbody></table></div>
- </div>
- <div class="card"><h2>Evidence Table 3 — Range honesty (conformal bands)</h2>
-  <div class="tablewrap"><table id="rangetab"><thead><tr><th>Interval / tail check</th><th class="num">Nominal</th><th class="num">R4 LOO</th><th class="num">R5 LOO</th><th class="num">R4 WF</th><th class="num">R5 WF</th></tr></thead><tbody id="rangerows"><!--RANGE_ROWS--></tbody></table></div>
- </div>
- <div class="card"><h2>Category token incidence &amp; EB priors (κ = 12)</h2>
-  <div class="tablewrap"><table id="peertab"><thead><tr><th>Category</th><th class="num">Live / Eligible</th><th class="num">Comps</th><th class="num">Median Mcap/TVL</th><th class="num">Shrunk z_cat</th></tr></thead><tbody id="peerrows"><!--CAT_ROWS--></tbody></table></div>
- </div>
- <div class="modelgrid">
-  <div class="card">
-   <h2>Methodology — <code>radar-ev-4</code></h2>
-   <p>Fitted to MAP stationarity (<code>‖∇L‖₂ &lt; 10⁻¹⁰</code>) and selected by LOO + Walk-Forward. Ranked rows <b>record no token</b> (record, not proof).</p>
-   <ol class="formula">
-    <li><b>Launch value (n=92).</b> OLS <code>μ = α + β·ln(TVL)</code> (<code>β = 0.394000</code>); conformal <code>μ ± Q₅₀(|r|)</code> (<code>50.0%</code> LOO / <code>52.4%</code> WF); IQR Duan <code>φ = 1.466204</code>.</li>
-    <li><b>Weibull cure odds (n=442).</b> <code>π(X) = σ(b₀ + b_cat·z_cat + b_TVL·ln(TVL/$50M))</code>, <code>G = 1 − (1 − w₀)·exp(−h₁·min(a,3.5)³)</code>, <code>w₀ = 0.5·σ(c₀ + b_TVL·ln(TVL/$50M))</code>; posterior <code>[π(1−G)]/[1−πG]</code>.</li>
-    <li><b>L2-routed farm P&amp;L.</b> Routes to lowest-fee chain in <code>p.chains</code> (primary if ≤$0.35/tx), dilution <code>β_TVL = 0.394000</code>, <code>3 + ⌊hold/7⌋</code> tx gas + <code>4.5%</code> T-bill vs <code>$25/hr</code>.</li>
-   </ol>
-   <p class="fine" id="worked-example"></p>
-  </div>
-  <div class="card">
-   <h2>Sensitivity sandbox</h2>
-   <p>Stress-test β, dilution exp (0.394 vs 0.550), or $/hr hurdle.</p>
-   <div class="sandbox" id="sandbox"></div>
-   <button id="sb-reset" type="button">Reset defaults</button>
-   <p class="fine" id="sb-note"></p>
-  </div>
- </div>
+<section id="view-model" class="view">
+<h2>Model</h2>
+<p class="sub">OLS log-log size curve, Day-0 + Weibull cure odds, lowest-cost routing, fitted dilution. No category offset; no hardcoded names.</p>
+<div id="frag-coefficients"><!--FRAG:COEFFICIENTS--></div>
+<h2>Evidence</h2>
+<div id="frag-table1"><!--FRAG:TABLE1--></div>
+<div id="frag-table2"><!--FRAG:TABLE2--></div>
+<div id="frag-table3"><!--FRAG:TABLE3--></div>
+<div id="frag-categories"><!--FRAG:CATEGORIES--></div>
+<h2>Diagnostics</h2>
+<div id="chart-scatter" class="chart"></div>
+<div id="chart-age" class="chart"></div>
+<h2>Sensitivity sandbox</h2>
+<p class="sub">Move a slider to re-price the board live. Fitted values marked; conservative dilution 0.550 shown.</p>
+<div id="sandbox"></div>
+<p id="sandbox-out" class="note"></p>
 </section>
-<div class="overlay" id="overlay" hidden><div class="detail" role="dialog" id="detail"></div></div>
-<script src="../data.js"></script>
+</main>
+<div id="modal" class="modal" hidden><div class="sheet" id="sheet"></div></div>
+<footer><p>Token Launch Radar · radar-ev-4 Option B · from the 2026-11-14 snapshot only.</p></footer>
+<script src="data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
