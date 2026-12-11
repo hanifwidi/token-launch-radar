@@ -1,8 +1,9 @@
-// Token Radar entrypoint. Default sandbox contract: read /input/snapshot.json,
-// write /output/board.json, copy dashboard/ and screenshots/ to /output, write
-// the packed data beside the page, and write /output/dossier.json with the
-// vendor library. Development overrides: --input <path> and MAKEFUN_OUTPUT_DIR.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+// Token Radar entrypoint. Sandbox contract: read snapshot.json from
+// MAKEFUN_INPUT_DIR (default /input), write board.json, dashboard/,
+// screenshots/ and dossier.json under MAKEFUN_OUTPUT_DIR (default /output).
+// The repo (MAKEFUN_BOT_DIR, default this file's directory) is read-only:
+// nothing is ever written there. Development override: --input <path>.
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,11 +12,12 @@ import { buildDossier } from './vendor/makefun-board.ts';
 
 const require = createRequire(import.meta.url);
 const core = require('./dashboard/core.js');
-const root = dirname(fileURLToPath(import.meta.url));
+const root = process.env.MAKEFUN_BOT_DIR || dirname(fileURLToPath(import.meta.url));
 
 const args = process.argv.slice(2);
 const inputArg = args.indexOf('--input');
-const inputPath = inputArg >= 0 ? args[inputArg + 1] : '/input/snapshot.json';
+const inputPath = inputArg >= 0 ? args[inputArg + 1]
+  : join(process.env.MAKEFUN_INPUT_DIR || '/input', 'snapshot.json');
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
 function copyTree(from: string, to: string): void {
@@ -24,7 +26,9 @@ function copyTree(from: string, to: string): void {
     if (entry.name.startsWith('.')) continue;
     const src = join(from, entry.name), dst = join(to, entry.name);
     if (entry.isDirectory()) copyTree(src, dst);
-    else if (entry.isFile()) copyFileSync(src, dst);
+    // Source files may be read-only (444) and copyFileSync preserves the
+    // mode; make the copy writable so data.js can be regenerated in place.
+    else if (entry.isFile()) { copyFileSync(src, dst); chmodSync(dst, 0o644); }
   }
 }
 
@@ -46,7 +50,6 @@ writeFileSync(join(outputDir, 'board.json'), JSON.stringify(boardJson) + '\n');
 copyTree(join(root, 'dashboard'), join(outputDir, 'dashboard'));
 copyTree(join(root, 'screenshots'), join(outputDir, 'screenshots'));
 writeFileSync(join(outputDir, 'dashboard', 'data.js'), dataJs(payload));
-if (process.env.MAKEFUN_OUTPUT_DIR) writeFileSync(join(root, 'dashboard', 'data.js'), dataJs(payload));
 
 const dossier = buildDossier(outputDir, { text_max_bytes: 65536 });
 writeFileSync(join(outputDir, 'dossier.json'), dossier);
