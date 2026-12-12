@@ -207,8 +207,15 @@ console.log('dossier keys', Object.keys(dossier),
 const rebuiltDossier = buildDossier(join(tmp, 'out1'), { text_max_bytes: 65536 });
 ok('dossier rebuild identical', Buffer.from(rebuiltDossier).equals(
   readFileSync(join(tmp, 'out1', 'dossier.json'))));
-ok('dossier text uncut <= 65536', Buffer.byteLength(dossier.text, 'utf8') <= 65536 &&
-  !dossier.text.includes('truncated'), String(Buffer.byteLength(dossier.text, 'utf8')));
+const dossierTextBytes = Buffer.byteLength(dossier.text, 'utf8');
+ok('dossier text intact <= 65394, no vendor cut markers',
+  dossierTextBytes <= 65394 && !dossier.text.includes('[Cut at ') &&
+  !dossier.text.includes('lines not shown') &&
+  dossier.text.includes('### index.html') && dossier.text.includes('</html>'),
+  String(dossierTextBytes));
+ok('dossier shows every dashboard file whole',
+  ['app.css', 'app.js', 'core.js', 'data.js', 'index.html'].every(name =>
+    dossier.text.includes(`### ${name}\n`)));
 
 // --- grader simulation: tracked files only, mode 444, user 65534, cwd / ---
 const botCopy = join(tmp, 'bot');
